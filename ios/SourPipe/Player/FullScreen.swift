@@ -146,11 +146,11 @@ private final class FullScreenViewController: UIViewController {
     private let controls: FullScreenControls
 
     init(player: PlayerController, close: @escaping () -> Void) {
-        let controls = FullScreenControls(close: close)
+        let controls = FullScreenControls(close: close) { [weak player] in player?.isPlaying ?? false }
         self.controls = controls
         video = UIHostingController(rootView: AnyView(
-            FullScreenPlayerView(player: player, close: close) { [weak controls] in
-                controls?.show()
+            FullScreenPlayerView(player: player, close: close) { [weak controls] onControl in
+                controls?.videoTapped(onControl: onControl)
             }
             .environmentObject(player)
         ))
@@ -193,7 +193,7 @@ private final class FullScreenViewController: UIViewController {
 private struct FullScreenPlayerView: View {
     @ObservedObject var player: PlayerController
     let close: () -> Void
-    let onTap: () -> Void
+    let onTap: (Bool) -> Void
 
     private var mustClose: Bool { player.current == nil || player.isAudioOnly || player.isInPopup }
 
@@ -220,8 +220,9 @@ private struct FullScreenPlayerView: View {
     }
 }
 
-/// The buttons down the left side. A tap on the video brightens them along with AVKit's
-/// controls; they fade a few seconds later but stay, so that one tap always reaches them.
+/// The buttons down the left side. They come and go with AVKit's controls: a tap on the video
+/// shows or hides them, they hide a few seconds later while the video plays, and stay while it
+/// is paused.
 private final class FullScreenControls: UIView {
     private let close: () -> Void
     private let exitButton = FullScreenControls.roundButton("arrow.down.right.and.arrow.up.left",
@@ -232,9 +233,12 @@ private final class FullScreenControls: UIView {
     private let autoButton = UIButton(type: .system)
     private let slider = UISlider()
     private var hideTimer: Timer?
+    private let isPlaying: () -> Bool
+    private var isShown = false
 
-    init(close: @escaping () -> Void) {
+    init(close: @escaping () -> Void, isPlaying: @escaping () -> Bool) {
         self.close = close
+        self.isPlaying = isPlaying
         super.init(frame: .zero)
         backgroundColor = .clear
 
@@ -321,18 +325,32 @@ private final class FullScreenControls: UIView {
         return hit === self ? nil : hit
     }
 
+    /// A tap on one of AVKit's controls keeps them up; elsewhere it shows or hides them, as AVKit
+    /// does with its own.
+    func videoTapped(onControl: Bool) {
+        if onControl || !isShown { show() } else { hide() }
+    }
+
     func show() {
+        isShown = true
         hideTimer?.invalidate()
         UIView.animate(withDuration: 0.2) { self.buttons.alpha = 1 }
         // The brightness bar stays longer: it is being used.
-        hideTimer = Timer.scheduledTimer(withTimeInterval: panel.isHidden ? 4 : 7, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.fade() }
+        hideTimer = Timer.scheduledTimer(withTimeInterval: panel.isHidden ? 3 : 7, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hideIfPlaying() }
         }
     }
 
-    private func fade() {
+    /// AVKit keeps its controls up while the video is paused, and so do these.
+    private func hideIfPlaying() {
+        if isPlaying() { hide() } else { show() }
+    }
+
+    private func hide() {
+        isShown = false
+        hideTimer?.invalidate()
         UIView.animate(withDuration: 0.3) {
-            self.buttons.alpha = 0.35
+            self.buttons.alpha = 0
             self.panel.isHidden = true
         }
     }
