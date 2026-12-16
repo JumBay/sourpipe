@@ -358,6 +358,32 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(library.subscriptions.map(\.name), ["Abe", "Z"])
     }
 
+    func testSubscriptionKeepsChannelCounts() throws {
+        // A library saved before counts existed still loads.
+        let old = #"{"subscriptions":[{"serviceId":0,"url":"https://y/c/A","name":"A"}]}"#
+        var library = try JSONDecoder().decode(LibraryData.self, from: old.data(using: .utf8)!)
+        XCTAssertNil(library.subscriptions[0].subscriberCount)
+        XCTAssertTrue(library.subscriptions[0].needsCountCheck())
+
+        let now = Date()
+        library.updateSubscription(url: "https://y/c/A", subscriberCount: 1200, avatar: "https://i/a",
+                                   at: now)
+        library.updateSubscription(url: "https://y/c/unknown", subscriberCount: 5, avatar: nil)
+        XCTAssertEqual(library.subscriptions.count, 1)
+        XCTAssertEqual(library.subscriptions[0].subscriberCount, 1200)
+        XCTAssertEqual(library.subscriptions[0].avatar, "https://i/a")
+        XCTAssertFalse(library.subscriptions[0].needsCountCheck(now: now))
+        XCTAssertTrue(library.subscriptions[0].needsCountCheck(now: now + 8 * 24 * 3600))
+
+        // An unknown count (-1 from the extractor) keeps the last one; an avatar is not replaced.
+        library.updateSubscription(url: "https://y/c/A", subscriberCount: -1, avatar: "https://i/b")
+        XCTAssertEqual(library.subscriptions[0].subscriberCount, 1200)
+        XCTAssertEqual(library.subscriptions[0].avatar, "https://i/a")
+
+        let data = try JSONEncoder().encode(library)
+        XCTAssertEqual(try JSONDecoder().decode(LibraryData.self, from: data), library)
+    }
+
     /// Live bridge output, written by `bun extractor/test/dump-fixtures.mjs <dir>`. Not committed,
     /// because it contains stream URLs tied to the IP address that requested them.
     func testBridgeJsonDecodes() throws {

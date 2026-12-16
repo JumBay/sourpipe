@@ -46,7 +46,8 @@ struct ChannelView: View {
                     Button(store.library.isSubscribed(channel.url) ? "Unsubscribe" : "Subscribe") {
                         store.library.toggleSubscription(Subscription(
                             serviceId: channel.serviceId, url: channel.url, name: channel.name,
-                            avatar: channel.avatars.best(minWidth: 88)?.absoluteString))
+                            avatar: channel.avatarString,
+                            subscriberCount: channel.subscriberCount, checkedAt: Date()))
                     }
                 }
             }
@@ -83,6 +84,13 @@ struct ChannelView: View {
             let details = try await Extractor.channel(serviceId: serviceId, url: url)
             channel = details
             tab = details.tabs.first
+            store.library.updateSubscription(url: url, subscriberCount: details.subscriberCount,
+                                             avatar: details.avatarString)
+            if details.url != url {
+                store.library.updateSubscription(url: details.url,
+                                                 subscriberCount: details.subscriberCount,
+                                                 avatar: details.avatarString)
+            }
         } catch {
             self.error = error.localizedDescription
         }

@@ -5,13 +5,28 @@ public struct Subscription: Codable, Hashable, Identifiable {
     public var url: String
     public var name: String
     public var avatar: String?
+    /// Last count seen on the channel page or while checking the feed, shown in the list.
+    public var subscriberCount: Int64?
+    /// When `subscriberCount` was last checked, so that the list refreshes only old counts.
+    public var checkedAt: Date?
     public var id: String { url }
 
-    public init(serviceId: Int, url: String, name: String, avatar: String? = nil) {
+    public init(serviceId: Int, url: String, name: String, avatar: String? = nil,
+                subscriberCount: Int64? = nil, checkedAt: Date? = nil) {
         self.serviceId = serviceId
         self.url = url
         self.name = name
         self.avatar = avatar
+        self.subscriberCount = subscriberCount
+        self.checkedAt = checkedAt
+    }
+
+    /// How long a subscriber count is kept before the list checks it again.
+    public static let countFreshFor: TimeInterval = 7 * 24 * 3600
+
+    public func needsCountCheck(now: Date = Date()) -> Bool {
+        guard let checkedAt else { return true }
+        return now.timeIntervalSince(checkedAt) > Self.countFreshFor
     }
 }
 
@@ -169,6 +184,18 @@ public struct LibraryData: Codable, Equatable {
             subscriptions.append(subscription)
             subscriptions.sort { $0.name.lowercased() < $1.name.lowercased() }
         }
+    }
+
+    /// Keeps what a channel page or the feed just saw: the subscriber count, and the avatar when
+    /// the subscription has none (an imported one). Unknown channels are left alone.
+    public mutating func updateSubscription(url: String, subscriberCount: Int64?, avatar: String?,
+                                            at date: Date = Date()) {
+        guard let index = subscriptions.firstIndex(where: { $0.url == url }) else { return }
+        var subscription = subscriptions[index]
+        if let subscriberCount, subscriberCount >= 0 { subscription.subscriberCount = subscriberCount }
+        if subscription.avatar == nil, let avatar { subscription.avatar = avatar }
+        subscription.checkedAt = date
+        if subscription != subscriptions[index] { subscriptions[index] = subscription }
     }
 
     public mutating func recordWatch(_ item: InfoItem, position: Double, at date: Date = Date()) {
