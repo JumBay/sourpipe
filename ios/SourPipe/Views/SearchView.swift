@@ -10,6 +10,7 @@ struct SearchView: View {
     @State private var correction: String?
     @State private var directRoute: Route?
     @State private var linkError: String?
+    @State private var confirmingClear = false
 
     private var service: ServiceInfo? { store.currentService }
     private var showingResults: Bool { !submitted.isEmpty && query == submitted }
@@ -43,6 +44,10 @@ struct SearchView: View {
             filter = nil
             if !submitted.isEmpty { submit(submitted) }
         }
+        .confirmationDialog("Clear all recent searches?", isPresented: $confirmingClear,
+                            titleVisibility: .visible) {
+            Button("Clear all", role: .destructive) { store.library.searches = [] }
+        }
         .alert("Could not open the link", isPresented: Binding(
             get: { linkError != nil }, set: { if !$0 { linkError = nil } }
         )) {
@@ -53,18 +58,47 @@ struct SearchView: View {
     }
 
     @ViewBuilder private var suggestionRows: some View {
-        let rows = query.isEmpty ? store.library.searches : suggestions
+        let isHistory = query.isEmpty
+        let rows = isHistory ? store.library.searches : suggestions
+        if isHistory, !rows.isEmpty {
+            HStack {
+                Text("Recent searches").font(.footnote).foregroundColor(.secondary)
+                Spacer()
+                Button("Clear all") { confirmingClear = true }
+                    .font(.footnote)
+                    .buttonStyle(.borderless)
+            }
+            .listRowSeparator(.hidden)
+        }
         ForEach(rows, id: \.self) { text in
-            Button {
-                query = text
-                submit(text)
-            } label: {
-                Label(text, systemImage: query.isEmpty ? "clock" : "magnifyingglass")
-                    .foregroundColor(.primary)
+            HStack {
+                Button {
+                    query = text
+                    submit(text)
+                } label: {
+                    Label(text, systemImage: isHistory ? "clock" : "magnifyingglass")
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if isHistory {
+                    Button {
+                        store.library.searches.removeAll { $0 == text }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove \(text) from recent searches")
+                }
             }
         }
         .onDelete { offsets in
-            if query.isEmpty { store.library.searches.remove(atOffsets: offsets) }
+            if isHistory { store.library.searches.remove(atOffsets: offsets) }
         }
     }
 
