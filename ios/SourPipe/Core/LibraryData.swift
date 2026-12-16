@@ -96,6 +96,8 @@ public struct AppSettings: Codable, Equatable {
     public var dislikesServer = ReturnYouTubeDislikeAPI.defaultServer
     public var streamMenu = MenuEntrySetting.defaults
     public var homePages = HomePage.defaults
+    /// The `HomePage.defaultsRevision` this Home was last brought up to.
+    public var homeRevision = HomePage.defaultsRevision
     public var themeColor = ThemeColor.green
     public var appearance = Appearance.system
 
@@ -105,6 +107,7 @@ public struct AppSettings: Codable, Equatable {
         case serviceId, language, country, maxHeight, audioOnly, autoplayRelated, resumePlayback
         case recordHistory, showComments, hideShorts, sponsorBlockEnabled, sponsorBlock
         case dislikesEnabled, dislikesServer, streamMenu, homePages, themeColor, appearance
+        case homeRevision
     }
 
     /// Every key is optional: a file saved by an older version must load, not fail as a whole.
@@ -134,6 +137,12 @@ public struct AppSettings: Codable, Equatable {
         streamMenu = MenuEntrySetting.normalised(lenient(.streamMenu, []))
         homePages = lenient(.homePages, HomePage.defaults)
         if homePages.isEmpty { homePages = HomePage.defaults }
+        // A Home left as the original one (the service's sections) takes the new defaults, once.
+        let revision = lenient(.homeRevision, 0)
+        if revision < HomePage.defaultsRevision, homePages == [.serviceSections] {
+            homePages = HomePage.defaults
+        }
+        homeRevision = HomePage.defaultsRevision
         themeColor = lenient(.themeColor, ThemeColor.green)
         appearance = lenient(.appearance, Appearance.system)
     }

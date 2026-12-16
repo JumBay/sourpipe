@@ -471,7 +471,7 @@ final class CoreTests: XCTestCase {
     func testCustomisationSettingsSurviveOldAndUnknownData() throws {
         let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"language":"de"}"#.utf8))
         XCTAssertEqual(old.streamMenu, MenuEntrySetting.defaults)
-        XCTAssertEqual(old.homePages, [.serviceSections])
+        XCTAssertEqual(old.homePages, HomePage.defaults)
         XCTAssertEqual(old.themeColor, .green)
 
         var settings = AppSettings()
@@ -493,8 +493,24 @@ final class CoreTests: XCTestCase {
              + #""streamMenu":[{"entry":"teleport","shown":true}]}"#).utf8))
         XCTAssertEqual(future.language, "fr")
         XCTAssertEqual(future.themeColor, .green)
-        XCTAssertEqual(future.homePages, [.serviceSections])
+        XCTAssertEqual(future.homePages, HomePage.defaults)
         XCTAssertEqual(future.streamMenu, MenuEntrySetting.defaults)
+    }
+
+    func testHomeLeftAsTheOriginalTakesTheNewDefaultsOnce() throws {
+        // Saved before the fork's defaults: the original Home moves to What's new and Subscriptions.
+        let saved = try JSONDecoder().decode(AppSettings.self, from: Data(
+            #"{"homePages":[{"serviceSections":{}}]}"#.utf8))
+        XCTAssertEqual(saved.homePages, [.feed, .subscriptions])
+        // Chosen again after that, it stays.
+        var chosen = saved
+        chosen.homePages = [.serviceSections]
+        let again = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(chosen))
+        XCTAssertEqual(again.homePages, [.serviceSections])
+        // Any other saved Home is kept.
+        let custom = try JSONDecoder().decode(AppSettings.self, from: Data(
+            #"{"homePages":[{"history":{}}]}"#.utf8))
+        XCTAssertEqual(custom.homePages, [.history])
     }
 
     func testMarkWatchedStopsResume() {

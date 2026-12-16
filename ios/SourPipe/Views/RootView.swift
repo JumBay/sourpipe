@@ -196,9 +196,7 @@ struct RootView: View {
             RoutedStack { SearchView() }
                 .miniPlayerInset(showing: $showingPlayer)
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
-            RoutedStack { FeedView() }
-                .miniPlayerInset(showing: $showingPlayer)
-                .tabItem { Label("Feed", systemImage: "rectangle.stack") }
+            // JB's fork: Home opens on What's new, so the Feed tab would show the same page.
             RoutedStack { LibraryView() }
                 .miniPlayerInset(showing: $showingPlayer)
                 .tabItem { Label("Library", systemImage: "books.vertical") }

@@ -80,7 +80,11 @@ public enum HomePage: Codable, Hashable, Identifiable {
 
     public var id: Self { self }
 
-    public static let defaults: [HomePage] = [.serviceSections]
+    /// JB's fork: the newest videos of the subscriptions, then the channels themselves, instead
+    /// of the service's sections (trending, live…).
+    public static let defaults: [HomePage] = [.feed, .subscriptions]
+    /// Raised when `defaults` changes, so that a Home never customised moves to the new one.
+    public static let defaultsRevision = 1
 }
 
 /// Accent colours offered in Settings; the app maps each to a colour.
