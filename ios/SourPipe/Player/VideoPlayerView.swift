@@ -11,8 +11,9 @@ struct VideoPlayerView: UIViewControllerRepresentable {
 
     let player: AVPlayer
     var kind = Kind.page
-    /// Full screen: any tap on the video, which also shows AVKit's controls.
-    var onTap: () -> Void = {}
+    /// Full screen: any tap on the video, which also shows or hides AVKit's controls. True when
+    /// it landed on one of those controls, which then stay.
+    var onTap: (_ onControl: Bool) -> Void = { _ in }
     var onPictureInPicture: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
@@ -50,14 +51,14 @@ struct VideoPlayerView: UIViewControllerRepresentable {
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate, UIGestureRecognizerDelegate {
         private weak var controller: AVPlayerViewController?
         private let kind: Kind
-        private let onTap: () -> Void
+        private let onTap: (Bool) -> Void
         private var player: AVPlayer?
         private var observers: [NSObjectProtocol] = []
         private var inPictureInPicture = false
         var detached = false
         private let onPictureInPicture: (Bool) -> Void
 
-        init(kind: Kind, onTap: @escaping () -> Void,
+        init(kind: Kind, onTap: @escaping (Bool) -> Void,
              onPictureInPicture: @escaping (Bool) -> Void) {
             self.kind = kind
             self.onTap = onTap
@@ -66,13 +67,26 @@ struct VideoPlayerView: UIViewControllerRepresentable {
 
         /// Sees taps without taking them from AVKit's controls.
         func observeTaps(on view: UIView) {
-            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
             tap.cancelsTouchesInView = false
             tap.delegate = self
             view.addGestureRecognizer(tap)
         }
 
-        @objc private func tapped() { onTap() }
+        @objc private func tapped(_ tap: UITapGestureRecognizer) {
+            guard let root = tap.view else { return }
+            var view = root.hitTest(tap.location(in: root), with: nil)
+            var onControl = false
+            // AVKit's controls have no public classes: a control, or a view named like a button or
+            // a slider. Not "Controls": the view holding all of them covers the whole video.
+            while let current = view, current !== root, !onControl {
+                let name = String(describing: type(of: current))
+                onControl = current is UIControl
+                    || ["Button", "Slider", "Scrubber"].contains { name.contains($0) }
+                view = current.superview
+            }
+            onTap(onControl)
+        }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
