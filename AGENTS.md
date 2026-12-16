@@ -1,0 +1,22 @@
+# SourPipe, fork de JB
+
+Fork de [p4t4m/sourpipe](https://github.com/p4t4m/sourpipe) (portage SwiftUI de NewPipe, GPL v3),
+dans `JumBay/sourpipe`. Le README décrit l'app ; ce fichier, ce qui est propre au fork.
+
+- **Distants** : `origin` = JumBay/sourpipe, `upstream` = p4t4m/sourpipe. `main` = amont + nos
+  changements + ce qui ne concerne que JB (ce fichier, `scripts/jb-iphone.sh`, `tmp/` ignoré).
+  Une PR amont part d'une branche tirée de `upstream/main`, sans ces commits-là
+  (p4t4m/sourpipe#1, ouverte le 16/12/2026 : Library, nombre d'abonnés, plein écran, luminosité).
+- **Commits** : en anglais pour ce qui peut remonter à l'amont, sans `Co-Authored-By`.
+- **Tests du cœur** : `swift test` dans `ios/` (léger).
+- **Build simulateur** : `iris-mac lourd -- xcodebuild -project ios/SourPipe.xcodeproj -scheme SourPipe -configuration Debug -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath tmp/dd build CODE_SIGNING_ALLOWED=NO`.
+  En Debug, `-openLink <url>` ouvre un lien au lancement (voir `RootView.swift`).
+- **iPhone de JB** : `iris-mac lourd -- sh scripts/jb-iphone.sh` (Release, équipe QNZXB5C2K7,
+  identifiant `app.sourpipe.jbm`, celui de l'app déjà installée : la mise à jour garde abonnements
+  et historique). L'iPhone doit être branché ou joignable (`xcrun devicectl list devices`).
+- **TestFlight** : pas en place. Il faudrait que JB crée la fiche de l'app dans App Store Connect
+  (l'API refuse de créer une app), et un App ID explicite (`app.sourpipe.jbm` n'est couvert que par
+  le profil générique de l'équipe).
+- **Extracteur** : `ios/SourPipe/Resources/extractor.jsbundle` est construit depuis NewPipeExtractor
+  (`extractor/`, `scripts/`). Un bundle reconstruit (PR hebdomadaire de l'amont) se relit avant
+  d'être repris : c'est le seul code tiers précompilé de l'app.
