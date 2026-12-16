@@ -15,11 +15,24 @@ enum Orientation {
 
     static func enterFullScreen() {
         guard applies else { return }
+        isHoldingPortrait = false
         set(.landscape, request: .landscape)
     }
 
-    static func exitFullScreen() {
+    /// With `holdPortrait`, the screen stays upright while the phone is still sideways, until
+    /// `releasePortraitHold`: leaving full screen by its button must not turn straight back.
+    static func exitFullScreen(holdPortrait: Bool = false) {
         guard applies else { return }
+        isHoldingPortrait = holdPortrait
+        set(holdPortrait ? .portrait : defaultMask, request: .portrait)
+    }
+
+    private(set) static var isHoldingPortrait = false
+
+    /// The phone is upright again: it may rotate as usual.
+    static func releasePortraitHold() {
+        guard isHoldingPortrait else { return }
+        isHoldingPortrait = false
         set(defaultMask, request: .portrait)
     }
 

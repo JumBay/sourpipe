@@ -26,6 +26,7 @@ struct SourPipeApp: App {
                 .environmentObject(downloads)
                 .environment(\.controllers, Controllers(player: player, downloads: downloads))
                 .task { await store.start() }
+                .onAppear { FullScreenController.shared.start(player: player) }
         }
         .onChange(of: scenePhase) { phase in
             if phase == .background {

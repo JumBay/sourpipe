@@ -52,6 +52,17 @@ struct StreamView: View {
         }
         .navigationTitle(details?.name ?? item.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if showsVideo {
+                    Button {
+                        FullScreenController.shared.enter(forced: true)
+                    } label: {
+                        Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                }
+            }
+        }
         .task {
             guard !started else { return }
             started = true
@@ -66,6 +77,12 @@ struct StreamView: View {
         .task(id: isCurrent) {
             if !isCurrent, loaded == nil, started { await load() }
         }
+    }
+
+    /// The page shows the video itself, which can then go full screen.
+    private var showsVideo: Bool {
+        isCurrent && !player.isInPopup && !player.isAudioOnly
+            && (player.state == .loading || player.state == .ready)
     }
 
     private var artworkURL: URL? {
