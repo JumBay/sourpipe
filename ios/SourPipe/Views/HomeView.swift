@@ -36,10 +36,9 @@ struct HomeView: View {
             .id(current)
             // The tabs are the first row of each section's list, so they scroll with the title.
             .environment(\.homeTabs, pages.count > 1 ? HomeTabs(
-                pages: pages, current: current,
-                titles: Dictionary(pages.map { ($0, store.title(of: $0)) },
-                                   uniquingKeysWith: { first, _ in first }),
-                select: { selection = $0 }) : nil)
+                tabs: pages.map { HomeTabs.Tab(id: $0, title: store.title(of: $0)) },
+                current: current,
+                select: { if let page = $0.base as? HomePage { selection = page } }) : nil)
     }
 
     @ViewBuilder private func page(_ page: HomePage) -> some View {
@@ -158,11 +157,16 @@ struct BookmarksView: View {
     }
 }
 
+/// A row of tabs shown as a list's first row: Home's sections, or Library's pages.
 struct HomeTabs {
-    let pages: [HomePage]
-    let current: HomePage
-    let titles: [HomePage: String]
-    let select: (HomePage) -> Void
+    struct Tab {
+        let id: AnyHashable
+        let title: String
+    }
+
+    let tabs: [Tab]
+    let current: AnyHashable
+    let select: (AnyHashable) -> Void
 }
 
 private struct HomeTabsKey: EnvironmentKey {
@@ -176,7 +180,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Home's section tabs, shown as a list's first row when the list is on Home; empty elsewhere.
+/// Home's or Library's tabs, shown as a list's first row when the list is one of their pages;
+/// empty elsewhere.
 struct HomeTabsSlot: View {
     @Environment(\.homeTabs) private var tabs
 
@@ -184,12 +189,12 @@ struct HomeTabsSlot: View {
         if let tabs {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(tabs.pages) { page in
-                        let selected = page == tabs.current
+                    ForEach(Array(tabs.tabs.enumerated()), id: \.offset) { _, tab in
+                        let selected = tab.id == tabs.current
                         Button {
-                            tabs.select(page)
+                            tabs.select(tab.id)
                         } label: {
-                            Text(tabs.titles[page] ?? "")
+                            Text(tab.title)
                                 .font(.footnote.weight(selected ? .semibold : .regular))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)

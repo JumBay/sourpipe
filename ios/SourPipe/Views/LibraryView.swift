@@ -1,30 +1,44 @@
 import SwiftUI
 
+/// Library's pages as tabs across the top, like NewPipe: it opens on the subscriptions.
+enum LibraryPage: String, CaseIterable {
+    case subscriptions = "Subscriptions"
+    case playlists = "Playlists"
+    case history = "History"
+    case downloads = "Downloads"
+}
+
 struct LibraryView: View {
+    @State private var selection = LibraryPage.subscriptions
+
+    var body: some View {
+        page(selection)
+            .id(selection)
+            .environment(\.homeTabs, HomeTabs(
+                tabs: LibraryPage.allCases.map { HomeTabs.Tab(id: $0, title: $0.rawValue) },
+                current: selection,
+                select: { if let page = $0.base as? LibraryPage { selection = page } }))
+    }
+
+    @ViewBuilder private func page(_ page: LibraryPage) -> some View {
+        switch page {
+        case .subscriptions: SubscriptionsView()
+        case .playlists: PlaylistsView()
+        case .history: HistoryView()
+        case .downloads: DownloadsView()
+        }
+    }
+}
+
+/// Local playlists and bookmarked ones.
+struct PlaylistsView: View {
     @EnvironmentObject private var store: AppStore
-    @EnvironmentObject private var downloads: DownloadManager
     @State private var creating = false
     @State private var newName = ""
 
     var body: some View {
         List {
-            Section {
-                NavigationLink(value: Route.history) {
-                    Label("History", systemImage: "clock")
-                }
-                NavigationLink(value: Route.subscriptions) {
-                    Label("Subscriptions", systemImage: "person.2")
-                }
-                NavigationLink(value: Route.downloads) {
-                    HStack {
-                        Label("Downloads", systemImage: "arrow.down.circle")
-                        Spacer()
-                        if !downloads.jobs.isEmpty {
-                            Text("\(downloads.jobs.count)").foregroundColor(.secondary)
-                        }
-                    }
-                }
-            }
+            HomeTabsSlot()
             Section("Playlists") {
                 ForEach(store.library.playlists) { playlist in
                     NavigationLink(value: Route.localPlaylist(playlist.id)) {
@@ -51,7 +65,8 @@ struct LibraryView: View {
                 }
             }
         }
-        .navigationTitle("Library")
+        .listStyle(.plain)
+        .navigationTitle("Playlists")
         .alert("New playlist", isPresented: $creating) {
             TextField("Name", text: $newName)
             Button("Create") {
@@ -152,6 +167,7 @@ struct DownloadsView: View {
 
     var body: some View {
         List {
+            HomeTabsSlot()
             ForEach(downloads.jobs) { job in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(job.title).font(.footnote).lineLimit(2)
