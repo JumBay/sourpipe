@@ -63,11 +63,16 @@ of the services it supports. It uses its own name so that bug reports come here 
 - Play all, Background, Popup and Shuffle on playlists, albums, channels and the feed.
 - Adaptive quality with a maximum, background audio, lock-screen controls, AirPlay, a queue and
   resume. Full screen is always landscape on iPhone, even with rotation lock on.
+- Turning the iPhone sideways on a video page opens the video full screen, and turning it upright
+  closes it. The full screen button in the navigation bar does the same with rotation lock on.
+  Full screen has a brightness bar; Auto, or leaving full screen, gives the phone its own
+  brightness back.
 
 **Your library, kept on the device**
 
 - Subscriptions with a "What's new" feed and feed groups, history, local playlists and bookmarked
-  playlists.
+  playlists. Library opens on the subscriptions, with each channel's subscriber count, and has
+  Playlists, History and Downloads as tabs.
 - Downloads, which also appear in the Files app and play offline.
 - Import a full backup from NewPipe, Tubular or PipePipe: subscriptions, history with resume positions
   and play counts, playlists, bookmarks, feed groups and searches. Export it on Android from
