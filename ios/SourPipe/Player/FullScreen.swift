@@ -174,11 +174,6 @@ private final class FullScreenViewController: UIViewController {
         view.addSubview(controls)
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        controls.show()
-    }
-
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if isBeingDismissed { onDismissed() }
@@ -247,6 +242,8 @@ private final class FullScreenControls: UIView {
                             for: .primaryActionTriggered)
         buttons.axis = .vertical
         buttons.spacing = 16
+        // Hidden at first, as AVKit's controls are: the first tap shows both.
+        buttons.alpha = 0
         buttons.addArrangedSubview(exitButton)
         buttons.addArrangedSubview(sunButton)
 
