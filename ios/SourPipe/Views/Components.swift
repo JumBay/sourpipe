@@ -26,7 +26,7 @@ struct ItemRow: View {
                 Text(item.name)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
-                ViewCount(item: item)
+                KeyCount(item: item)
                 let subtitle = Format.subtitle(for: item)
                 if !subtitle.isEmpty {
                     Text(subtitle)
@@ -73,13 +73,16 @@ struct ItemRow: View {
     }
 }
 
-/// A stream's views, on a line of their own so that they read at a glance down a list.
-struct ViewCount: View {
+/// A stream's views or a channel's subscribers, on a line of their own so that they read at a
+/// glance down a list.
+struct KeyCount: View {
     let item: InfoItem
 
     var body: some View {
         if item.type == .stream, let views = Format.views(item.viewCount) {
             Text(views).font(.footnote.weight(.semibold))
+        } else if item.type == .channel, let subs = Format.subscribers(item.subscriberCount) {
+            Text(subs).font(.footnote.weight(.semibold))
         }
     }
 }

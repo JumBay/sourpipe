@@ -32,6 +32,10 @@ public enum Format {
         compact(value).map { $0 + " views" }
     }
 
+    public static func subscribers(_ value: Int64?) -> String? {
+        compact(value).map { $0 + (value == 1 ? " subscriber" : " subscribers") }
+    }
+
     /// 27807 -> 27,807, for counts worth reading exactly.
     public static func exact(_ value: Int64) -> String {
         grouped.string(from: NSNumber(value: value)) ?? String(value)
@@ -50,7 +54,8 @@ public enum Format {
         return isTimestamp ? String(text.prefix(10)) : text
     }
 
-    /// The secondary line of a list row. A stream's views are not in it: rows show them apart.
+    /// The secondary line of a list row. A stream's views and a channel's subscribers are not in
+    /// it: rows show them apart.
     public static func subtitle(for item: InfoItem) -> String {
         var parts: [String] = []
         switch item.type {
@@ -58,7 +63,6 @@ public enum Format {
             if let uploader = item.uploaderName, !uploader.isEmpty { parts.append(uploader) }
             if let date = item.textualUploadDate, !date.isEmpty { parts.append(Self.date(date)) }
         case .channel:
-            if let subs = compact(item.subscriberCount) { parts.append(subs + " subscribers") }
             if let count = compact(item.streamCount) { parts.append(count + " videos") }
         case .playlist:
             if let uploader = item.uploaderName, !uploader.isEmpty { parts.append(uploader) }

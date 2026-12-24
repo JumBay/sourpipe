@@ -372,10 +372,10 @@ struct StreamDetailsSection: View {
                     Thumbnail(url: details.uploaderAvatars.best(minWidth: 88))
                         .frame(width: 40, height: 40)
                         .clipShape(Circle())
-                    VStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(details.uploaderName ?? "").font(.subheadline.weight(.medium))
-                        if let subs = Format.compact(details.uploaderSubscriberCount) {
-                            Text(subs + " subscribers").font(.caption).foregroundColor(.secondary)
+                        if let subs = Format.subscribers(details.uploaderSubscriberCount) {
+                            Text(subs).font(.title3.weight(.semibold))
                         }
                     }
                 }
@@ -474,7 +474,7 @@ struct DownloadedDetailsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(item.name).font(.headline)
-            ViewCount(item: item)
+            KeyCount(item: item)
             let subtitle = Format.subtitle(for: item)
             if !subtitle.isEmpty {
                 Text(subtitle).font(.caption).foregroundColor(.secondary)

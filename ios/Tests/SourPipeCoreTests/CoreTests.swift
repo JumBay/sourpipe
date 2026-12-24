@@ -591,6 +591,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Format.exact(27_807), "27,807")
     }
 
+    func testChannelRowsShowSubscribersApart() {
+        var item = InfoItem(type: .channel, serviceId: 0, url: "https://x/c", name: "n")
+        item.subscriberCount = 1_250_000
+        item.streamCount = 40
+        XCTAssertEqual(Format.subtitle(for: item), "40 videos")
+        XCTAssertEqual(Format.subscribers(item.subscriberCount), "1.3M subscribers")
+        XCTAssertEqual(Format.subscribers(1), "1 subscriber")
+        XCTAssertNil(Format.subscribers(-1), "hidden")
+    }
+
     func testChannelIDFromURL() {
         XCTAssertEqual(YouTubeChannelAPI.channelID(
             in: "https://www.youtube.com/channel/UCX6OQ3DkcsbYNE6H8uQQuVA?x=1"),

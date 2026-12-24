@@ -273,10 +273,8 @@ struct SubscriptionsView: View {
                             .clipShape(Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text(subscription.name)
-                            if let subs = Format.compact(subscription.subscriberCount) {
-                                Text(subs + " subscribers")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
+                            if let subs = Format.subscribers(subscription.subscriberCount) {
+                                Text(subs).font(.footnote.weight(.semibold))
                             }
                         }
                     }

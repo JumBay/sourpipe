@@ -73,10 +73,10 @@ struct ChannelView: View {
                 Thumbnail(url: channel.avatars.best(minWidth: 120))
                     .frame(width: 64, height: 64)
                     .clipShape(Circle())
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(channel.name).font(.headline)
-                    if let subs = Format.compact(channel.subscriberCount) {
-                        Text(subs + " subscribers").font(.caption).foregroundColor(.secondary)
+                    if let subs = Format.subscribers(channel.subscriberCount) {
+                        Text(subs).font(.title2.weight(.bold))
                     }
                 }
             }
