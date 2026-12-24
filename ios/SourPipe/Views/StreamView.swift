@@ -192,6 +192,9 @@ struct StreamDetailsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(details.name).font(.headline)
+            if let views = Format.views(details.viewCount) {
+                Text(views).font(.title3.weight(.semibold))
+            }
             Text(statistics).font(.caption).foregroundColor(.secondary)
         }
         // On a row that really renders: a List never shows an EmptyView, whose task would not run.
@@ -286,7 +289,6 @@ struct StreamDetailsSection: View {
 
     private var statistics: String {
         var parts: [String] = []
-        if let views = Format.views(details.viewCount) { parts.append(views) }
         let likes = (details.likeCount ?? -1) >= 0 ? details.likeCount : dislikes?.likes
         if let likes = Format.compact(likes) { parts.append(likes + " likes") }
         if let count = Format.compact(dislikes?.dislikes) { parts.append(count + " dislikes") }
@@ -472,6 +474,7 @@ struct DownloadedDetailsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(item.name).font(.headline)
+            ViewCount(item: item)
             let subtitle = Format.subtitle(for: item)
             if !subtitle.isEmpty {
                 Text(subtitle).font(.caption).foregroundColor(.secondary)

@@ -26,10 +26,14 @@ struct ItemRow: View {
                 Text(item.name)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
-                Text(Format.subtitle(for: item))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(2)
+                ViewCount(item: item)
+                let subtitle = Format.subtitle(for: item)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -66,6 +70,17 @@ struct ItemRow: View {
         if item.type == .playlist { return Format.compact(item.streamCount) }
         guard let duration = item.duration, duration > 0 else { return nil }
         return Format.duration(duration)
+    }
+}
+
+/// A stream's views, on a line of their own so that they read at a glance down a list.
+struct ViewCount: View {
+    let item: InfoItem
+
+    var body: some View {
+        if item.type == .stream, let views = Format.views(item.viewCount) {
+            Text(views).font(.footnote.weight(.semibold))
+        }
     }
 }
 

@@ -577,4 +577,14 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(saved, indexed, accuracy: 0.2)
     }
     #endif
+
+    func testRowsShowViewsApartFromTheSecondaryLine() {
+        var item = InfoItem(type: .stream, serviceId: 0, url: "https://x/v", name: "n")
+        item.uploaderName = "Someone"
+        item.viewCount = 239_000_000
+        item.textualUploadDate = "8 days ago"
+        XCTAssertEqual(Format.subtitle(for: item), "Someone • 8 days ago")
+        XCTAssertEqual(Format.views(item.viewCount), "239M views")
+        XCTAssertNil(Format.views(-1), "unknown")
+    }
 }

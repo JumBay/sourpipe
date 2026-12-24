@@ -38,12 +38,12 @@ public enum Format {
         return isTimestamp ? String(text.prefix(10)) : text
     }
 
+    /// The secondary line of a list row. A stream's views are not in it: rows show them apart.
     public static func subtitle(for item: InfoItem) -> String {
         var parts: [String] = []
         switch item.type {
         case .stream:
             if let uploader = item.uploaderName, !uploader.isEmpty { parts.append(uploader) }
-            if let views = views(item.viewCount) { parts.append(views) }
             if let date = item.textualUploadDate, !date.isEmpty { parts.append(Self.date(date)) }
         case .channel:
             if let subs = compact(item.subscriberCount) { parts.append(subs + " subscribers") }
