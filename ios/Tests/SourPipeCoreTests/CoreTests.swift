@@ -657,4 +657,13 @@ final class CoreTests: XCTestCase {
         // BBC News: YouTube's playlists stop at 20,000 uploads, of 35,233.
         XCTAssertFalse(ChannelUploads(videos: 13_561, shorts: 6434, streams: 6).isComplete)
     }
+
+    func testVerticalVideo() {
+        var tall = video(1920, only: true), wide = video(1080, only: true)
+        tall.width = 1080
+        wide.width = 1920
+        XCTAssertEqual(stream(videoOnly: [tall]).isVertical, true)
+        XCTAssertEqual(stream(videoOnly: [wide]).isVertical, false)
+        XCTAssertNil(stream(hls: "https://x/m.m3u8").isVertical)
+    }
 }

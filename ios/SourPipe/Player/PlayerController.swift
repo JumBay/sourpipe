@@ -51,6 +51,8 @@ final class PlayerController: ObservableObject {
     }
     let clock = PlaybackClock()
     @Published private(set) var isAudioOnly = false
+    /// The video is taller than wide, as Shorts are: full screen then stays upright.
+    @Published private(set) var isVertical = false
     @Published private(set) var segments: [SponsorSegment] = []
     /// A segment the user can skip with a button.
     @Published private(set) var offeredSkip: SponsorSegment?
@@ -273,6 +275,7 @@ final class PlayerController: ObservableObject {
         player.replaceCurrentItem(with: nil)
         clearItemObservers()
         details = nil
+        isVertical = entry.item.isShort == true || entry.item.url.contains("/shorts/")
         state = .loading
         sourceLabel = ""
         position = 0
@@ -297,6 +300,7 @@ final class PlayerController: ObservableObject {
                                                          url: entry.item.url)
                 guard let self, !Task.isCancelled, self.current?.id == entry.id else { return }
                 self.details = details
+                if let isVertical = details.isVertical { self.isVertical = isVertical }
                 self.sources = PlaybackPlanner.sources(for: details, preferences: self.preferences())
                 self.sourceIndex = 0
                 self.loadArtwork(from: details.thumbnails.best(minWidth: 480))
@@ -388,6 +392,16 @@ final class PlayerController: ObservableObject {
                 }
             }
         })
+        // The size really playing: the only one known for downloads and many HLS streams.
+        itemObservers.append(item.observe(\.presentationSize, options: [.new]) { [weak self] item, _ in
+            let size = item.presentationSize
+            Task { @MainActor in
+                guard let self, self.player.currentItem === item, size.width > 0, size.height > 0,
+                      self.isVertical != (size.height > size.width) else { return }
+                self.isVertical = size.height > size.width
+                self.applyQualityLimit()
+            }
+        })
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
         ) { [weak self] _ in
@@ -408,9 +422,11 @@ final class PlayerController: ObservableObject {
 
     private func applyQualityLimit(to item: AVPlayerItem? = nil) {
         guard let item = item ?? player.currentItem else { return }
-        let height = store.library.settings.maxHeight
-        item.preferredMaximumResolution = height > 0
-            ? CGSize(width: CGFloat(height) * 16 / 9, height: CGFloat(height)) : .zero
+        // "1080p" names the short side: 1920x1080 lying down, 1080x1920 upright.
+        let short = CGFloat(store.library.settings.maxHeight)
+        let long = short * 16 / 9
+        item.preferredMaximumResolution = isVertical ? CGSize(width: short, height: long)
+                                                     : CGSize(width: long, height: short)
     }
 
     private func clearItemObservers() {

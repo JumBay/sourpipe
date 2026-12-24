@@ -239,6 +239,16 @@ public struct StreamDetails: Codable {
         streamType == "LIVE_STREAM" || streamType == "AUDIO_LIVE_STREAM"
     }
 
+    /// Taller than wide, as Shorts are. nil when the service gives no size.
+    public var isVertical: Bool? {
+        for video in videoOnlyStreams + videoStreams {
+            if let width = video.width, let height = video.height, width > 0, height > 0 {
+                return height > width
+            }
+        }
+        return nil
+    }
+
     /// The stream as a list item, used by the queue, history and bookmarks.
     public var asItem: InfoItem {
         var item = InfoItem(type: .stream, serviceId: serviceId, url: url, name: name,

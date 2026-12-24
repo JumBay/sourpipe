@@ -137,8 +137,8 @@ struct VideoPlayerView: UIViewControllerRepresentable {
                 if context.isCancelled {
                     FullScreenController.shared.isInSystemFullScreen = false
                 } else if kind == .page {
-                    // The app's own full screen is already sideways.
-                    Orientation.enterFullScreen()
+                    // The app's own full screen has already turned the screen as needed.
+                    Orientation.enterFullScreen(upright: FullScreenController.shared.isVideoVertical)
                 }
             }
         }

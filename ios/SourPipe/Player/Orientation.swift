@@ -1,6 +1,7 @@
 import UIKit
 
-/// Full screen video is always landscape, even with rotation lock on, and never portrait.
+/// Full screen video is landscape, even with rotation lock on, except that a vertical video opened
+/// by the button is upright, and stays so however the phone is held.
 /// The app delegate reports `mask`; changing it and asking the scene to rotate does the rest.
 @MainActor
 enum Orientation {
@@ -13,10 +14,10 @@ enum Orientation {
     /// iPad full screen already fits either way, so only phones are forced.
     private static var applies: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
-    static func enterFullScreen() {
+    static func enterFullScreen(upright: Bool = false) {
         guard applies else { return }
         isHoldingPortrait = false
-        set(.landscape, request: .landscape)
+        set(upright ? .portrait : .landscape, request: upright ? .portrait : .landscape)
     }
 
     /// With `holdPortrait`, the screen stays upright while the phone is still sideways, until

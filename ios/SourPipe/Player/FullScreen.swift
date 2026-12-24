@@ -5,6 +5,7 @@ import UIKit
 /// Turning the phone sideways while a video page is on screen opens the video full screen, and
 /// turning it back upright closes it, as in NewPipe and the YouTube app. It is the app's own full
 /// screen rather than AVKit's, so that it can carry a close button and the brightness bar.
+/// A vertical video, such as a Short, opens upright from the full screen button.
 @MainActor
 final class FullScreenController {
     static let shared = FullScreenController()
@@ -12,7 +13,7 @@ final class FullScreenController {
     private weak var player: PlayerController?
     /// The video pages' players: the one on top of the screen decides whether rotating counts.
     private var pagePlayers: [WeakPlayerViewController] = []
-    private weak var presented: UIViewController?
+    private weak var presented: FullScreenViewController?
     /// How the next close turns the screen: see `exit`. AVKit's own close button counts as ours.
     private var holdPortraitOnClose = true
     private var observers: [NSObjectProtocol] = []
@@ -20,6 +21,7 @@ final class FullScreenController {
     var isInSystemFullScreen = false
 
     var isPresented: Bool { presented != nil }
+    var isVideoVertical: Bool { player?.isVertical ?? false }
 
     func start(player: PlayerController) {
         guard observers.isEmpty else { return }
@@ -61,23 +63,27 @@ final class FullScreenController {
         let orientation = UIDevice.current.orientation
         if orientation == .portrait {
             Orientation.releasePortraitHold()
-            if isPresented { exit(holdPortrait: false) }
+            // An upright full screen was not opened by turning the phone, so this does not close it.
+            if let presented, !presented.isUpright { exit(holdPortrait: false) }
         } else if orientation.isLandscape, !Orientation.isHoldingPortrait {
             enter(forced: false)
         }
     }
 
     /// `forced` is the full screen button: it also works with rotation lock on, by turning the
-    /// screen sideways itself.
+    /// screen sideways itself. For a vertical video it keeps the screen upright instead.
     func enter(forced: Bool) {
         guard presented == nil, !isInSystemFullScreen,
               UIApplication.shared.applicationState == .active,
               let player, !player.isAudioOnly, !player.isInPopup, !player.isInPictureInPicture,
               player.state == .loading || player.state == .ready,
               let page = visiblePagePlayer(), let top = topController(above: page) else { return }
-        let screen = FullScreenViewController(player: player) { [weak self] in
+        let upright = forced && player.isVertical
+        let screen = FullScreenViewController(player: player, upright: upright, close: { [weak self] in
             self?.exit(holdPortrait: true)
-        }
+        }, onShape: { [weak self] isVertical in
+            self?.videoShapeChanged(isVertical: isVertical)
+        })
         screen.onDismissed = { [weak self, weak screen] in
             guard let self, let screen else { return }
             self.closed(screen)
@@ -87,9 +93,18 @@ final class FullScreenController {
         screen.view.tintColor = page.view.window?.tintColor
         screen.overrideUserInterfaceStyle = .dark
         presented = screen
-        Orientation.enterFullScreen()
+        Orientation.enterFullScreen(upright: upright)
         top.present(screen, animated: true)
-        NSLog("[player] full screen (%@)", forced ? "button" : "rotation")
+        NSLog("[player] full screen (%@, %@)", forced ? "button" : "rotation",
+              upright ? "upright" : "sideways")
+    }
+
+    /// The queue moved on to a video of the other shape. A phone held sideways keeps its screen.
+    private func videoShapeChanged(isVertical: Bool) {
+        guard let screen = presented, !screen.isBeingDismissed, screen.isUpright != isVertical,
+              !(isVertical && UIDevice.current.orientation.isLandscape) else { return }
+        screen.isUpright = isVertical
+        Orientation.enterFullScreen(upright: isVertical)
     }
 
     /// `holdPortrait`: the close button, which may be pressed with the phone still sideways; the
@@ -142,16 +157,20 @@ private struct WeakPlayerViewController {
 /// over it, because AVKit's own views would take their taps.
 private final class FullScreenViewController: UIViewController {
     var onDismissed: () -> Void = {}
+    /// Portrait for a vertical video, else landscape.
+    var isUpright: Bool
     private let video: UIHostingController<AnyView>
     private let controls: FullScreenControls
 
-    init(player: PlayerController, close: @escaping () -> Void) {
+    init(player: PlayerController, upright: Bool, close: @escaping () -> Void,
+         onShape: @escaping (_ isVertical: Bool) -> Void) {
+        isUpright = upright
         let controls = FullScreenControls(close: close) { [weak player] in player?.isPlaying ?? false }
         self.controls = controls
         video = UIHostingController(rootView: AnyView(
-            FullScreenPlayerView(player: player, close: close) { [weak controls] onControl in
+            FullScreenPlayerView(player: player, close: close, onTap: { [weak controls] onControl in
                 controls?.videoTapped(onControl: onControl)
-            }
+            }, onShape: onShape)
             .environmentObject(player)
         ))
         super.init(nibName: nil, bundle: nil)
@@ -181,7 +200,9 @@ private final class FullScreenViewController: UIViewController {
 
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var prefersStatusBarHidden: Bool { true }
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        isUpright ? .portrait : .landscape
+    }
 }
 
 /// The video on its own, as on the video page, with SponsorBlock's skip button.
@@ -189,7 +210,10 @@ private struct FullScreenPlayerView: View {
     @ObservedObject var player: PlayerController
     let close: () -> Void
     let onTap: (Bool) -> Void
+    let onShape: (Bool) -> Void
 
+    /// nil until the video plays: before that, its shape can be a guess.
+    private var shape: Bool? { player.state == .ready ? player.isVertical : nil }
     private var mustClose: Bool { player.current == nil || player.isAudioOnly || player.isInPopup }
 
     var body: some View {
@@ -212,6 +236,7 @@ private struct FullScreenPlayerView: View {
         }
         .overlay(alignment: .topTrailing) { SkipBanner().padding(.top, 8) }
         .onChange(of: mustClose) { if $0 { close() } }
+        .onChange(of: shape) { if let isVertical = $0 { onShape(isVertical) } }
     }
 }
 
@@ -230,6 +255,7 @@ private final class FullScreenControls: UIView {
     private var hideTimer: Timer?
     private let isPlaying: () -> Bool
     private var isShown = false
+    private var rowCenter: NSLayoutConstraint?
 
     init(close: @escaping () -> Void, isPlaying: @escaping () -> Bool) {
         self.close = close
@@ -306,15 +332,23 @@ private final class FullScreenControls: UIView {
         row.spacing = 12
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
+        let rowCenter = row.centerYAnchor.constraint(equalTo: centerYAnchor)
+        self.rowCenter = rowCenter
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 8),
-            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            rowCenter,
         ])
         refreshBrightness()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Upright, AVKit's skip and pause buttons take the whole width in the middle: stay above them.
+    override func layoutSubviews() {
+        rowCenter?.constant = bounds.height > bounds.width ? -170 : 0
+        super.layoutSubviews()
+    }
 
     /// Touches outside the buttons go through to the video and AVKit's controls.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
