@@ -366,22 +366,54 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(library.subscriptions[0].needsCountCheck())
 
         let now = Date()
-        library.updateSubscription(url: "https://y/c/A", subscriberCount: 1200, avatar: "https://i/a",
-                                   at: now)
-        library.updateSubscription(url: "https://y/c/unknown", subscriberCount: 5, avatar: nil)
+        library.updateSubscription(url: "https://y/c/A", name: "A", subscriberCount: 1200,
+                                   avatar: "https://i/a", at: now)
+        library.updateSubscription(url: "https://y/c/unknown", name: "U", subscriberCount: 5,
+                                   avatar: nil)
         XCTAssertEqual(library.subscriptions.count, 1)
         XCTAssertEqual(library.subscriptions[0].subscriberCount, 1200)
         XCTAssertEqual(library.subscriptions[0].avatar, "https://i/a")
         XCTAssertFalse(library.subscriptions[0].needsCountCheck(now: now))
         XCTAssertTrue(library.subscriptions[0].needsCountCheck(now: now + 8 * 24 * 3600))
 
-        // An unknown count (-1 from the extractor) keeps the last one; an avatar is not replaced.
-        library.updateSubscription(url: "https://y/c/A", subscriberCount: -1, avatar: "https://i/b")
+        // What the service did not give (a count of -1, no name or picture) keeps its last value.
+        library.updateSubscription(url: "https://y/c/A", name: "", subscriberCount: -1, avatar: nil)
+        XCTAssertEqual(library.subscriptions[0].name, "A")
         XCTAssertEqual(library.subscriptions[0].subscriberCount, 1200)
         XCTAssertEqual(library.subscriptions[0].avatar, "https://i/a")
 
         let data = try JSONEncoder().encode(library)
         XCTAssertEqual(try JSONDecoder().decode(LibraryData.self, from: data), library)
+    }
+
+    func testRefreshFollowsRenamedChannelsWithoutLosingAny() throws {
+        let saved = #"""
+        {"subscriptions":[
+          {"serviceId":0,"url":"https://y/c/A","name":"Alpha","avatar":"https://i/old",
+           "subscriberCount":10,"checkedAt":700000000},
+          {"serviceId":0,"url":"https://y/c/B","name":"Beta"},
+          {"serviceId":0,"url":"https://y/c/C","name":"Gamma"}],
+         "history":[{"item":{"type":"stream","serviceId":0,"url":"h","name":"H","thumbnails":[]},
+                     "watchedAt":1,"position":3}],
+         "feedGroups":[]}
+        """#
+        var library = try JSONDecoder().decode(LibraryData.self, from: Data(saved.utf8))
+        library.updateSubscription(url: "https://y/c/A", name: "Zeta", subscriberCount: 25,
+                                   avatar: "https://i/new")
+        XCTAssertEqual(library.subscriptions.map(\.name), ["Beta", "Gamma", "Zeta"])
+        XCTAssertEqual(library.subscriptions[2].url, "https://y/c/A")
+        XCTAssertEqual(library.subscriptions[2].avatar, "https://i/new")
+        XCTAssertEqual(library.subscriptions[2].subscriberCount, 25)
+
+        // Unsubscribed while the refresh was loading it: it stays gone.
+        library.subscriptions.removeAll { $0.url == "https://y/c/B" }
+        library.updateSubscription(url: "https://y/c/B", name: "Beta", subscriberCount: 1, avatar: nil)
+        XCTAssertEqual(library.subscriptions.map(\.name), ["Gamma", "Zeta"])
+
+        let reloaded = try JSONDecoder().decode(LibraryData.self,
+                                                from: JSONEncoder().encode(library))
+        XCTAssertEqual(reloaded, library)
+        XCTAssertEqual(reloaded.history.map(\.item.url), ["h"])
     }
 
     /// Live bridge output, written by `bun extractor/test/dump-fixtures.mjs <dir>`. Not committed,

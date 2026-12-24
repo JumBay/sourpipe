@@ -76,7 +76,10 @@ extension AppStore {
         case .subscriptions: return "Subscriptions"
         case .bookmarks: return "Bookmarks"
         case .history: return "History"
-        case .channel(_, _, let name): return name.isEmpty ? "Channel" : name
+        case .channel(_, let url, let name):
+            // A subscription's name follows the channel's; the one saved with the page does not.
+            let current = library.subscriptions.first { $0.url == url }?.name ?? name
+            return current.isEmpty ? "Channel" : current
         case .playlist(_, _, let name): return name.isEmpty ? "Playlist" : name
         }
     }

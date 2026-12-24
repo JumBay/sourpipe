@@ -200,20 +200,28 @@ public struct LibraryData: Codable, Equatable {
             subscriptions.remove(at: index)
         } else {
             subscriptions.append(subscription)
-            subscriptions.sort { $0.name.lowercased() < $1.name.lowercased() }
+            sortSubscriptions()
         }
     }
 
-    /// Keeps what a channel page or the feed just saw: the subscriber count, and the avatar when
-    /// the subscription has none (an imported one). Unknown channels are left alone.
-    public mutating func updateSubscription(url: String, subscriberCount: Int64?, avatar: String?,
-                                            at date: Date = Date()) {
+    mutating func sortSubscriptions() {
+        subscriptions.sort { $0.name.lowercased() < $1.name.lowercased() }
+    }
+
+    /// Keeps what a channel page, the feed or a refresh just saw: channels change their name and
+    /// picture. What the service did not give keeps its last value, and unknown channels are left
+    /// alone, so one removed while a refresh runs does not come back.
+    public mutating func updateSubscription(url: String, name: String?, subscriberCount: Int64?,
+                                            avatar: String?, at date: Date = Date()) {
         guard let index = subscriptions.firstIndex(where: { $0.url == url }) else { return }
         var subscription = subscriptions[index]
         if let subscriberCount, subscriberCount >= 0 { subscription.subscriberCount = subscriberCount }
-        if subscription.avatar == nil, let avatar { subscription.avatar = avatar }
+        if let avatar, !avatar.isEmpty { subscription.avatar = avatar }
+        if let name, !name.isEmpty { subscription.name = name }
         subscription.checkedAt = date
+        let isRenamed = subscription.name != subscriptions[index].name
         if subscription != subscriptions[index] { subscriptions[index] = subscription }
+        if isRenamed { sortSubscriptions() }
     }
 
     public mutating func recordWatch(_ item: InfoItem, position: Double, at date: Date = Date()) {
@@ -286,7 +294,7 @@ public enum NewPipeImport {
             library.subscriptions.append(subscription)
             added += 1
         }
-        library.subscriptions.sort { $0.name.lowercased() < $1.name.lowercased() }
+        library.sortSubscriptions()
         return added
     }
 }

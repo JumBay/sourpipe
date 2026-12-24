@@ -114,13 +114,8 @@ struct ChannelView: View {
             let details = try await Extractor.channel(serviceId: serviceId, url: url)
             channel = details
             tab = details.tabs.first
-            store.library.updateSubscription(url: url, subscriberCount: details.subscriberCount,
-                                             avatar: details.avatarString)
-            if details.url != url {
-                store.library.updateSubscription(url: details.url,
-                                                 subscriberCount: details.subscriberCount,
-                                                 avatar: details.avatarString)
-            }
+            store.remember(details, for: url)
+            if details.url != url { store.remember(details, for: details.url) }
         } catch {
             self.error = error.localizedDescription
         }

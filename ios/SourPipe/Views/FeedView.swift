@@ -200,57 +200,94 @@ struct FeedView: View {
         }
         .refreshable {
             await model.load(store.library.subscriptions, settings: store.library.settings,
-                             onChannel: rememberChannel)
+                             onChannel: { store.remember($0, for: $1.url) })
         }
         .task {
             await model.loadIfNeeded(store.library.subscriptions, settings: store.library.settings,
-                                     onChannel: rememberChannel)
+                                     onChannel: { store.remember($0, for: $1.url) })
         }
-    }
-
-    private func rememberChannel(_ channel: ChannelDetails, _ subscription: Subscription) {
-        store.library.updateSubscription(url: subscription.url,
-                                         subscriberCount: channel.subscriberCount,
-                                         avatar: channel.avatarString)
     }
 }
 
-/// Fetches the channel page of subscriptions whose subscriber count is missing or old, a few at
-/// a time, so that the list shows every count without opening each channel.
+/// Fetches the subscriptions' channel pages, a few at a time, to bring their names, pictures and
+/// subscriber counts up to date. Shared, so that a refresh goes on, and still shows, when the user
+/// leaves the list and comes back.
 @MainActor
-final class SubscriberCountModel: ObservableObject {
-    private var isLoading = false
-    private var pending: ArraySlice<Subscription> = []
+final class SubscriptionRefresh: ObservableObject {
+    static let shared = SubscriptionRefresh()
+
+    struct Progress {
+        var done = 0
+        let total: Int
+    }
+
+    /// Of the refresh the user asked for; nil when none runs.
+    @Published private(set) var progress: Progress?
+    /// Channels the last refresh could not load. They keep what was saved.
+    @Published private(set) var failed: [String] = []
+
+    private var refresh: Task<Void, Never>?
+    private var isCheckingOld = false
     private static let callsPerEngine = 2
 
-    func refresh(_ subscriptions: [Subscription], settings: AppSettings,
-                 update: @escaping (ChannelDetails, Subscription) -> Void) async {
-        guard !isLoading else { return }
-        pending = subscriptions.filter { $0.needsCountCheck() }[...]
-        guard !pending.isEmpty else { return }
-        isLoading = true
-        defer { isLoading = false }
-        let engines = ExtractorEngine.workers(min(pending.count, 2))
+    @MainActor private final class Queue {
+        var pending: ArraySlice<Subscription>
+        init(_ subscriptions: [Subscription]) { pending = subscriptions[...] }
+    }
+
+    /// Every subscription. In a task of its own: the list's one is cancelled with the list.
+    func refreshAll(in store: AppStore) async {
+        if refresh == nil {
+            let subscriptions = store.library.subscriptions
+            guard !subscriptions.isEmpty else { return }
+            progress = Progress(total: subscriptions.count)
+            failed = []
+            refresh = Task {
+                await visit(subscriptions, in: store, engines: 3, while: { true }) {
+                    subscription, isLoaded in
+                    self.progress?.done += 1
+                    if !isLoaded { self.failed.append(subscription.name) }
+                }
+                progress = nil
+                refresh = nil
+            }
+        }
+        await refresh?.value
+    }
+
+    /// Quietly, those never checked or not for a while. Stops when the user leaves the list, or
+    /// asks for a full refresh.
+    func checkOld(in store: AppStore) async {
+        let old = store.library.subscriptions.filter { $0.needsCountCheck() }
+        guard !old.isEmpty, !isCheckingOld, refresh == nil else { return }
+        isCheckingOld = true
+        defer { isCheckingOld = false }
+        await visit(old, in: store, engines: 2,
+                    while: { !Task.isCancelled && self.refresh == nil }) { _, _ in }
+    }
+
+    private func visit(_ subscriptions: [Subscription], in store: AppStore, engines count: Int,
+                       while goesOn: @escaping @MainActor () -> Bool,
+                       onEach: @escaping @MainActor (Subscription, Bool) -> Void) async {
+        let settings = store.library.settings
+        let engines = ExtractorEngine.workers(min(subscriptions.count, count))
         for engine in engines {
             try? await Extractor.configure(language: settings.language, country: settings.country,
                                            on: engine)
         }
+        let queue = Queue(subscriptions)
         await withTaskGroup(of: Void.self) { group in
             for engine in engines {
                 for _ in 0..<Self.callsPerEngine {
-                    group.addTask { await self.work(on: engine, update: update) }
+                    group.addTask { @MainActor in
+                        while goesOn(), let subscription = queue.pending.popFirst() {
+                            let channel = try? await Extractor.channel(
+                                serviceId: subscription.serviceId, url: subscription.url, on: engine)
+                            if let channel { store.remember(channel, for: subscription.url) }
+                            onEach(subscription, channel != nil)
+                        }
+                    }
                 }
-            }
-        }
-    }
-
-    /// Leaving the list cancels the task, which stops before the next channel.
-    private func work(on engine: ExtractorEngine,
-                      update: (ChannelDetails, Subscription) -> Void) async {
-        while !Task.isCancelled, let subscription = pending.popFirst() {
-            if let channel = try? await Extractor.channel(serviceId: subscription.serviceId,
-                                                          url: subscription.url, on: engine) {
-                update(channel, subscription)
             }
         }
     }
@@ -258,11 +295,28 @@ final class SubscriberCountModel: ObservableObject {
 
 struct SubscriptionsView: View {
     @EnvironmentObject private var store: AppStore
-    @StateObject private var counts = SubscriberCountModel()
+    @ObservedObject private var refresh = SubscriptionRefresh.shared
+
+    private var failure: String? {
+        let failed = refresh.failed
+        guard refresh.progress == nil, !failed.isEmpty else { return nil }
+        let names = failed.prefix(5).joined(separator: ", ")
+        return "Could not refresh: " + names
+            + (failed.count > 5 ? " and \(failed.count - 5) more" : "")
+    }
 
     var body: some View {
         List {
             HomeTabsSlot()
+            if let progress = refresh.progress {
+                ProgressView(value: Double(progress.done), total: Double(progress.total)) {
+                    Text("Refreshed \(progress.done) of \(progress.total) channels")
+                        .font(.footnote.monospacedDigit())
+                }
+            }
+            if let failure {
+                Text(failure).font(.footnote).foregroundColor(.secondary)
+            }
             ForEach(store.library.subscriptions) { subscription in
                 NavigationLink(value: Route.channel(serviceId: subscription.serviceId,
                                                     url: subscription.url,
@@ -289,14 +343,17 @@ struct SubscriptionsView: View {
                 Text("No subscriptions yet").foregroundColor(.secondary)
             }
         }
-        .task {
-            await counts.refresh(store.library.subscriptions, settings: store.library.settings) {
-                channel, subscription in
-                store.library.updateSubscription(url: subscription.url,
-                                                 subscriberCount: channel.subscriberCount,
-                                                 avatar: channel.avatarString)
-            }
-        }
+        .refreshable { await refresh.refreshAll(in: store) }
+        .task { await refresh.checkOld(in: store) }
+    }
+}
+
+extension AppStore {
+    /// Brings a subscription up to date with its channel's page. Does nothing for other channels.
+    func remember(_ channel: ChannelDetails, for url: String) {
+        library.updateSubscription(url: url, name: channel.name,
+                                   subscriberCount: channel.subscriberCount,
+                                   avatar: channel.avatarString)
     }
 }
 
