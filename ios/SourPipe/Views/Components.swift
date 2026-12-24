@@ -77,13 +77,54 @@ struct ItemRow: View {
 /// glance down a list.
 struct KeyCount: View {
     let item: InfoItem
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.pageSubscriberCount) private var pageSubscriberCount
 
     var body: some View {
         if item.type == .stream, let views = Format.views(item.viewCount) {
-            Text(views).font(.footnote.weight(.semibold))
+            HStack(spacing: 8) {
+                Text(views)
+                // A live stream's count is who watches now, not views.
+                if !item.isLive {
+                    // Only counts already known: a row never makes a request for one.
+                    ReachLabel(views: item.viewCount, unit: "subs",
+                               subscribers: pageSubscriberCount
+                                   ?? store.library.subscriberCount(ofChannel: item.uploaderUrl))
+                }
+            }
+            .font(.footnote.weight(.semibold))
         } else if item.type == .channel, let subs = Format.subscribers(item.subscriberCount) {
             Text(subs).font(.footnote.weight(.semibold))
         }
+    }
+}
+
+/// A video's views as a multiple of its channel's subscribers, coloured when the video reached
+/// more people than the channel has. Empty when either number is missing.
+struct ReachLabel: View {
+    let views: Int64?
+    let unit: String
+    let subscribers: Int64?
+
+    var body: some View {
+        if let reach = Format.reach(views: views, subscribers: subscribers) {
+            let isBeyond = (Format.reachRatio(views: views, subscribers: subscribers) ?? 0) >= 1
+            Text(reach + " " + unit)
+                .foregroundColor(isBeyond ? .accentColor : .secondary)
+                .accessibilityLabel("Views are \(reach) the channel's subscribers")
+        }
+    }
+}
+
+private struct PageSubscriberCountKey: EnvironmentKey {
+    static let defaultValue: Int64? = nil
+}
+
+extension EnvironmentValues {
+    /// On a channel's page, that channel's subscribers, for the rows of its own videos.
+    var pageSubscriberCount: Int64? {
+        get { self[PageSubscriberCountKey.self] }
+        set { self[PageSubscriberCountKey.self] = newValue }
     }
 }
 

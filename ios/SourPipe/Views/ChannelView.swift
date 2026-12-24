@@ -20,6 +20,11 @@ struct ChannelView: View {
             ?? YouTubeChannelAPI.channelID(in: url)
     }
 
+    /// A "likes" tab (SoundCloud) lists other people's tracks, which this count says nothing about.
+    private var ownSubscriberCount: Int64? {
+        tab?.name == "likes" ? nil : channel?.subscriberCount
+    }
+
     var body: some View {
         List {
             HomeTabsSlot()
@@ -43,6 +48,7 @@ struct ChannelView: View {
                 Text(tabError).font(.footnote).foregroundColor(.secondary)
             }
             ItemListSection(model: model)
+                .environment(\.pageSubscriberCount, ownSubscriberCount)
         }
         .listStyle(.plain)
         .overlay {

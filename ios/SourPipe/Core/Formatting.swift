@@ -36,6 +36,24 @@ public enum Format {
         compact(value).map { $0 + (value == 1 ? " subscriber" : " subscribers") }
     }
 
+    /// A video's views against its channel's subscribers: 250K views for 100K subscribers is "2.5×".
+    /// Above 1× the video went beyond the channel's own audience. nil when either is unknown,
+    /// hidden or zero.
+    public static func reach(views: Int64?, subscribers: Int64?) -> String? {
+        guard let ratio = reachRatio(views: views, subscribers: subscribers) else { return nil }
+        if ratio < 0.01 { return "<0.01×" }
+        // Two digits that count: 0.04, 0.35, 2.5, 38. Trailing zeros go.
+        if ratio >= 9.95 { return (compact(Int64(ratio.rounded())) ?? "") + "×" }
+        let step = ratio < 0.995 ? 100.0 : 10.0
+        let rounded = (ratio * step).rounded() / step
+        return (rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)) + "×"
+    }
+
+    public static func reachRatio(views: Int64?, subscribers: Int64?) -> Double? {
+        guard let views, let subscribers, views > 0, subscribers > 0 else { return nil }
+        return Double(views) / Double(subscribers)
+    }
+
     /// 27807 -> 27,807, for counts worth reading exactly.
     public static func exact(_ value: Int64) -> String {
         grouped.string(from: NSNumber(value: value)) ?? String(value)

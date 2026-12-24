@@ -193,7 +193,14 @@ struct StreamDetailsSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(details.name).font(.headline)
             if let views = Format.views(details.viewCount) {
-                Text(views).font(.title3.weight(.semibold))
+                HStack(spacing: 12) {
+                    Text(views)
+                    if !details.isLive {
+                        ReachLabel(views: details.viewCount, unit: "subscribers",
+                                   subscribers: details.uploaderSubscriberCount)
+                    }
+                }
+                .font(.title3.weight(.semibold))
             }
             Text(statistics).font(.caption).foregroundColor(.secondary)
         }

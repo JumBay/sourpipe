@@ -186,6 +186,15 @@ public struct LibraryData: Codable, Equatable {
         subscriptions.contains { $0.url == url }
     }
 
+    /// The count saved with a subscription; nil for any other channel. An imported subscription may
+    /// write its YouTube address another way, so the channel's ID counts too.
+    public func subscriberCount(ofChannel url: String?) -> Int64? {
+        guard let url, !url.isEmpty else { return nil }
+        if let known = subscriptions.first(where: { $0.url == url }) { return known.subscriberCount }
+        guard let id = YouTubeChannelAPI.channelID(in: url) else { return nil }
+        return subscriptions.first { $0.url.contains("/channel/" + id) }?.subscriberCount
+    }
+
     public mutating func toggleSubscription(_ subscription: Subscription) {
         if let index = subscriptions.firstIndex(where: { $0.url == subscription.url }) {
             subscriptions.remove(at: index)

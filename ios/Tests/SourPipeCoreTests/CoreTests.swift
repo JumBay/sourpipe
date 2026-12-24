@@ -601,6 +601,42 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(Format.subscribers(-1), "hidden")
     }
 
+    func testReachComparesViewsWithSubscribers() {
+        func reach(_ views: Int64?, _ subscribers: Int64?) -> String? {
+            Format.reach(views: views, subscribers: subscribers)
+        }
+        XCTAssertEqual(reach(250_000, 100_000), "2.5×")
+        XCTAssertEqual(reach(100_000, 100_000), "1×")
+        XCTAssertEqual(reach(996, 1000), "1×")
+        XCTAssertEqual(reach(350, 1000), "0.35×")
+        XCTAssertEqual(reach(500, 1000), "0.5×")
+        XCTAssertEqual(reach(40, 1000), "0.04×")
+        XCTAssertEqual(reach(1, 1000), "<0.01×")
+        XCTAssertEqual(reach(9960, 1000), "10×")
+        XCTAssertEqual(reach(38_400, 1000), "38×")
+        XCTAssertEqual(reach(1_200_000, 1000), "1.2K×")
+        for (views, subscribers) in [(100, nil), (100, 0), (100, -1), (nil, 100), (0, 100),
+                                     (-1, 100)] as [(Int64?, Int64?)] {
+            XCTAssertNil(reach(views, subscribers))
+        }
+    }
+
+    func testSubscriberCountIsFoundForSubscribedChannelsOnly() {
+        let id = "UCX6OQ3DkcsbYNE6H8uQQuVA"
+        var library = LibraryData()
+        library.subscriptions = [
+            Subscription(serviceId: 0, url: "http://youtube.com/channel/" + id, name: "A",
+                         subscriberCount: 1200),
+            Subscription(serviceId: 1, url: "https://soundcloud.com/b", name: "B",
+                         subscriberCount: 7),
+        ]
+        XCTAssertEqual(library.subscriberCount(
+            ofChannel: "https://www.youtube.com/channel/" + id), 1200)
+        XCTAssertEqual(library.subscriberCount(ofChannel: "https://soundcloud.com/b"), 7)
+        XCTAssertNil(library.subscriberCount(ofChannel: "https://soundcloud.com/c"))
+        XCTAssertNil(library.subscriberCount(ofChannel: nil))
+    }
+
     func testChannelIDFromURL() {
         XCTAssertEqual(YouTubeChannelAPI.channelID(
             in: "https://www.youtube.com/channel/UCX6OQ3DkcsbYNE6H8uQQuVA?x=1"),
