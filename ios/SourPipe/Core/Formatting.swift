@@ -32,6 +32,18 @@ public enum Format {
         compact(value).map { $0 + " views" }
     }
 
+    /// 27807 -> 27,807, for counts worth reading exactly.
+    public static func exact(_ value: Int64) -> String {
+        grouped.string(from: NSNumber(value: value)) ?? String(value)
+    }
+
+    private static let grouped: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.numberStyle = .decimal
+        return formatter
+    }()
+
     /// Some services give a timestamp where others give "3 days ago"; show only its date.
     public static func date(_ text: String) -> String {
         let isTimestamp = text.range(of: #"^\d{4}-\d{2}-\d{2}T"#, options: .regularExpression) != nil

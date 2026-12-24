@@ -578,6 +578,8 @@ final class CoreTests: XCTestCase {
     }
     #endif
 
+    // MARK: Channel numbers
+
     func testRowsShowViewsApartFromTheSecondaryLine() {
         var item = InfoItem(type: .stream, serviceId: 0, url: "https://x/v", name: "n")
         item.uploaderName = "Someone"
@@ -586,5 +588,73 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Format.subtitle(for: item), "Someone • 8 days ago")
         XCTAssertEqual(Format.views(item.viewCount), "239M views")
         XCTAssertNil(Format.views(-1), "unknown")
+        XCTAssertEqual(Format.exact(27_807), "27,807")
+    }
+
+    func testChannelIDFromURL() {
+        XCTAssertEqual(YouTubeChannelAPI.channelID(
+            in: "https://www.youtube.com/channel/UCX6OQ3DkcsbYNE6H8uQQuVA?x=1"),
+            "UCX6OQ3DkcsbYNE6H8uQQuVA")
+        XCTAssertNil(YouTubeChannelAPI.channelID(in: "https://www.youtube.com/@MrBeast"))
+    }
+
+    func testAboutTokenMatchesYouTubes() throws {
+        // The channel page's own token, but for the panel ID.
+        let token = YouTubeChannelAPI.aboutToken(channelID: "UCX6OQ3DkcsbYNE6H8uQQuVA")
+        XCTAssertTrue(token.hasPrefix(
+            "4qmFsgJgEhhVQ1g2T1EzRGtjc2JZTkU2SDh1UVF1VkEaRDhnWXJHaW1hQVNZS0pE"), token)
+        XCTAssertTrue(token.hasSuffix("JTNEJTNE"), token)
+    }
+
+    func testChannelRequestsAskForWellFormedFields() throws {
+        let requests = [YouTubeChannelAPI.aboutRequest(channelID: "UCX6OQ3DkcsbYNE6H8uQQuVA"),
+                        YouTubeChannelAPI.uploadsRequest(channelID: "UCX6OQ3DkcsbYNE6H8uQQuVA",
+                                                         kind: .shorts)]
+        for request in requests {
+            // YouTube refuses the whole request over one unbalanced parenthesis.
+            let query = try XCTUnwrap(request?.url?.query)
+            XCTAssertEqual(query.filter { $0 == "(" }.count, query.filter { $0 == ")" }.count, query)
+        }
+    }
+
+    func testAboutPanel() throws {
+        let json = """
+        {"onResponseReceivedEndpoints":[{"appendContinuationItemsAction":{"continuationItems":[
+        {"aboutChannelRenderer":{"metadata":{"aboutChannelViewModel":{"country":"United States",
+        "viewCountText":"151,651,030,187 views","joinedDateText":{"content":"Joined Feb 19, 2012"},
+        "videoCountText":"1,024 videos","links":[
+        {"channelExternalLinkViewModel":{"title":{"content":"Shop"},"link":{"content":"mrbeast.store",
+        "commandRuns":[{"onTap":{"innertubeCommand":{"urlEndpoint":{"url":
+        "https://www.youtube.com/redirect?event=channel_header&q=https%3A%2F%2Fmrbeast.store%2Fa"}}}}]}}},
+        {"channelExternalLinkViewModel":{"title":{"content":"Plain"},"link":{"content":"x.com/a"}}}
+        ]}}}}]}}]}
+        """
+        let about = try XCTUnwrap(YouTubeChannelAPI.about(from: Data(json.utf8)))
+        XCTAssertEqual(about.joined, "Feb 19, 2012")
+        XCTAssertEqual(about.country, "United States")
+        XCTAssertEqual(about.viewCount, 151_651_030_187)
+        XCTAssertEqual(about.videoCount, 1024)
+        XCTAssertEqual(about.links.map(\.url.absoluteString),
+                       ["https://mrbeast.store/a", "https://x.com/a"])
+        XCTAssertNil(try YouTubeChannelAPI.about(from: Data("{}".utf8)))
+    }
+
+    func testUploadCounts() throws {
+        func count(_ json: String) throws -> Int64? {
+            try YouTubeChannelAPI.uploadCount(from: Data(json.utf8))
+        }
+        XCTAssertEqual(try count("""
+        {"header":{"playlistHeaderRenderer":{"numVideosText":{"runs":[{"text":"1,218"},{"text":" videos"}]}}}}
+        """), 1218)
+        XCTAssertEqual(try count("""
+        {"header":{"playlistHeaderRenderer":{"numVideosText":{"runs":[{"text":"1 video"}]}}}}
+        """), 1)
+        XCTAssertEqual(try count("""
+        {"alerts":[{"alertRenderer":{"type":"ERROR","text":{"runs":[{"text":"The playlist does not exist."}]}}}]}
+        """), 0)
+        XCTAssertNil(try count("{}"), "an answer that says nothing is not a zero")
+        XCTAssertTrue(ChannelUploads(videos: 809, shorts: 215, streams: 0).isComplete)
+        // BBC News: YouTube's playlists stop at 20,000 uploads, of 35,233.
+        XCTAssertFalse(ChannelUploads(videos: 13_561, shorts: 6434, streams: 6).isComplete)
     }
 }

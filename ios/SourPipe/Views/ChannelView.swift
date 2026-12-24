@@ -9,6 +9,16 @@ struct ChannelView: View {
     @State private var channel: ChannelDetails?
     @State private var tab: ChannelTab?
     @State private var error: String?
+    @State private var about: ChannelAbout?
+    @State private var uploads: ChannelUploads?
+    @State private var isLoadingAbout = false
+
+    /// Known at once from most links; a handle's only once the channel has loaded.
+    private var youTubeID: String? {
+        guard serviceId == 0 else { return nil }
+        return YouTubeChannelAPI.channelID(in: channel?.url ?? url)
+            ?? YouTubeChannelAPI.channelID(in: url)
+    }
 
     var body: some View {
         List {
@@ -54,6 +64,7 @@ struct ChannelView: View {
         }
         .task { if channel == nil { await load() } }
         .task(id: tab) { await loadTab() }
+        .task(id: youTubeID) { await loadAbout() }
     }
 
     private func header(_ channel: ChannelDetails) -> some View {
@@ -69,6 +80,9 @@ struct ChannelView: View {
                     }
                 }
             }
+            if about != nil || uploads != nil || isLoadingAbout {
+                ChannelAboutView(about: about, uploads: uploads, isLoading: isLoadingAbout)
+            }
             if let description = channel.description, !description.isEmpty {
                 Text(description)
                     .font(.footnote)
@@ -76,6 +90,16 @@ struct ChannelView: View {
                     .lineLimit(3)
             }
         }
+    }
+
+    /// Beside the channel's own loading, never before it: these numbers can come late or not at all.
+    private func loadAbout() async {
+        guard let id = youTubeID, about == nil, uploads == nil else { return }
+        isLoadingAbout = true
+        async let uploads = ChannelServices.uploads(channelID: id)
+        about = await ChannelServices.about(channelID: id)
+        self.uploads = await uploads
+        isLoadingAbout = false
     }
 
     private func load() async {
@@ -101,6 +125,73 @@ struct ChannelView: View {
         let token = tab.token
         await model.load(serviceId: serviceId, source: .channelTab(token: token)) {
             try await Extractor.channelTab(serviceId: serviceId, token: token)
+        }
+    }
+}
+
+/// The channel in numbers, then when and where it started and its links.
+private struct ChannelAboutView: View {
+    let about: ChannelAbout?
+    let uploads: ChannelUploads?
+    let isLoading: Bool
+
+    private struct Figure: Identifiable {
+        let title: String
+        let value: String
+        var id: String { title }
+    }
+
+    private var figures: [Figure] {
+        var figures: [Figure] = []
+        if let views = Format.compact(about?.viewCount) {
+            figures.append(Figure(title: "Total views", value: views))
+        }
+        if let uploads {
+            figures.append(Figure(title: "Videos", value: Format.exact(uploads.videos)))
+            figures.append(Figure(title: "Shorts", value: Format.exact(uploads.shorts)))
+            if uploads.streams > 0 {
+                figures.append(Figure(title: "Live", value: Format.exact(uploads.streams)))
+            }
+        } else if !isLoading, let count = about?.videoCount {
+            // Too many uploads to split, or the split did not come: only the total is sure.
+            figures.append(Figure(title: "Uploads", value: Format.exact(count)))
+        }
+        return figures
+    }
+
+    private var origin: String {
+        var parts: [String] = []
+        if let joined = about?.joined { parts.append("Created " + joined) }
+        if let country = about?.country { parts.append(country) }
+        return parts.joined(separator: " • ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 20) {
+                ForEach(figures) { figure in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(figure.value).font(.headline.monospacedDigit())
+                        Text(figure.title).font(.caption).foregroundColor(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            // Holds the place of the numbers while they load, so that the list does not jump.
+            .frame(minHeight: 40, alignment: .topLeading)
+            Text(origin.isEmpty ? " " : origin).font(.caption).foregroundColor(.secondary)
+            if let links = about?.links, !links.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(links, id: \.self) { link in
+                            Link(destination: link.url) { Label(link.title, systemImage: "link") }
+                                .accessibilityHint(link.text)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.footnote)
+                }
+            }
         }
     }
 }
