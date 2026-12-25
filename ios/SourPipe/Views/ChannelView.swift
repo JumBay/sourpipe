@@ -45,7 +45,7 @@ struct ChannelView: View {
         List {
             HomeTabsSlot()
             if let channel {
-                header(channel)
+                header(channel).id("header")
                 if channel.tabs.count > 1 {
                     Picker("Tab", selection: $tab) {
                         ForEach(channel.tabs) { Text($0.name.capitalized).tag(Optional($0)) }
@@ -67,6 +67,7 @@ struct ChannelView: View {
                 .environment(\.pageSubscriberCount, ownSubscriberCount)
         }
         .listStyle(.plain)
+        .readsScrollProxy()
         .overlay {
             if channel == nil && error == nil { ProgressView() }
         }
@@ -107,7 +108,7 @@ struct ChannelView: View {
             }
             sponsorCount
             if let description = channel.description, !description.isEmpty {
-                ExpandableText(text: description).foregroundColor(.secondary)
+                ExpandableText(text: description, rowID: "header").foregroundColor(.secondary)
             }
         }
     }

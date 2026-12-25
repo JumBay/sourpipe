@@ -114,9 +114,31 @@ struct SubscriberCount: View {
     }
 }
 
+private struct ScrollProxyKey: EnvironmentKey {
+    static let defaultValue: ScrollViewProxy? = nil
+}
+
+extension EnvironmentValues {
+    var scrollProxy: ScrollViewProxy? {
+        get { self[ScrollProxyKey.self] }
+        set { self[ScrollProxyKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Around a list whose rows hold an `ExpandableText`, so that closing one can scroll to it.
+    func readsScrollProxy() -> some View {
+        ScrollViewReader { proxy in environment(\.scrollProxy, proxy) }
+    }
+}
+
 /// A few lines of a long text, with a button to open and close it when it does not fit.
 struct ExpandableText: View {
     let text: String
+    /// The id of the list row that holds it: closing a long text scrolls back there, instead of
+    /// leaving the reader far down the list.
+    let rowID: String
+    @Environment(\.scrollProxy) private var scrollProxy
     var lineLimit = 3
     @State private var isExpanded = false
     @State private var shownHeight: CGFloat = 0
@@ -143,10 +165,14 @@ struct ExpandableText: View {
                 }
             if isExpanded || isCut {
                 Button(isExpanded ? "Show less" : "Show more") {
-                    withAnimation { isExpanded.toggle() }
+                    withAnimation {
+                        isExpanded.toggle()
+                        if !isExpanded { scrollProxy?.scrollTo(rowID) }
+                    }
                 }
                 .buttonStyle(.borderless)
                 .font(.footnote.weight(.semibold))
+                .foregroundColor(.accentColor)
             }
         }
         .font(.footnote)

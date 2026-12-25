@@ -49,6 +49,7 @@ struct StreamView: View {
                 }
             }
             .listStyle(.plain)
+            .readsScrollProxy()
         }
         .navigationTitle(details?.name ?? item.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -212,7 +213,9 @@ struct StreamDetailsSection: View {
         sponsorBlockRows
         if let description = details.description, !description.isEmpty {
             ExpandableText(text: HTMLText.plain(description,
-                                                isHTML: details.descriptionType == "html"))
+                                                isHTML: details.descriptionType == "html"),
+                           rowID: "description")
+                .id("description")
         }
         if !details.segments.isEmpty {
             DisclosureGroup("Chapters") {
