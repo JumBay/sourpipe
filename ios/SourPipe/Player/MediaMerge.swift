@@ -14,20 +14,26 @@ enum MediaMerge {
         let composition = AVMutableComposition()
         var limit: CMTime?
         if let video {
-            let (track, length) = try await track(of: .video, in: video, expected: expected)
+            let (asset, track, length) = try await track(of: .video, in: video, expected: expected)
             limit = length
-            try composition.addMutableTrack(withMediaType: .video,
-                                            preferredTrackID: kCMPersistentTrackID_Invalid)?
-                .insertTimeRange(CMTimeRange(start: .zero, duration: length), of: track, at: .zero)
+            try insert(track, of: asset, length: length, into: composition)
         }
         if let audio {
-            let (track, ownLength) = try await track(of: .audio, in: audio, expected: expected)
+            let (asset, track, ownLength) = try await track(of: .audio, in: audio, expected: expected)
             let length = limit.map { min($0, ownLength) } ?? ownLength
-            try composition.addMutableTrack(withMediaType: .audio,
+            try insert(track, of: asset, length: length, into: composition)
+        }
+        return composition
+    }
+
+    /// A track holds its asset weakly: without the asset, inserting it fails with error -11800.
+    private static func insert(_ track: AVAssetTrack, of asset: AVAsset, length: CMTime,
+                               into composition: AVMutableComposition) throws {
+        try withExtendedLifetime(asset) {
+            try composition.addMutableTrack(withMediaType: track.mediaType,
                                             preferredTrackID: kCMPersistentTrackID_Invalid)?
                 .insertTimeRange(CMTimeRange(start: .zero, duration: length), of: track, at: .zero)
         }
-        return composition
     }
 
     /// One file as an asset: unchanged if ordinary, cut to its real length if fragmented.
@@ -63,7 +69,7 @@ enum MediaMerge {
     }
 
     private static func track(of type: AVMediaType, in url: URL, expected: Double?) async throws
-        -> (AVAssetTrack, CMTime) {
+        -> (AVAsset, AVAssetTrack, CMTime) {
         let asset = AVURLAsset(url: url)
         async let indexed = indexedLength(of: url)
         guard let track = try await asset.loadTracks(withMediaType: type).first else {
@@ -78,6 +84,6 @@ enum MediaMerge {
         }
         NSLog("[player] %@ track: declared %.1fs, using %.1fs", type.rawValue,
               declared.seconds, length.seconds)
-        return (track, length)
+        return (asset, track, length)
     }
 }

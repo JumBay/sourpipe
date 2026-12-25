@@ -318,7 +318,9 @@ struct DownloadQueueSection: View {
                     }
                 }
                 if !failed.isEmpty {
-                    Button("Try again") { downloads.retry(failed) }.font(.footnote)
+                    Button("Try again") { downloads.retry(failed) }
+                        .font(.footnote)
+                        .foregroundColor(.accentColor)
                 }
             }
         }

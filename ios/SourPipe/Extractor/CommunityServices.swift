@@ -6,6 +6,9 @@ enum CommunityServices {
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
+        #if DEBUG
+        OfflineTest.apply(to: configuration)
+        #endif
         return URLSession(configuration: configuration)
     }()
 
@@ -133,6 +136,9 @@ enum ChannelServices {
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
+        #if DEBUG
+        OfflineTest.apply(to: configuration)
+        #endif
         return URLSession(configuration: configuration)
     }()
 
