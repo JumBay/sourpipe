@@ -22,6 +22,24 @@ enum CommunityServices {
         }
     }
 
+    /// nil when the server gave no answer.
+    static func sponsorStatus(videoID: String, server: String) async -> SponsorStatus? {
+        guard let url = SponsorBlockAPI.sponsorCheckURL(videoID: videoID, server: server) else {
+            return nil
+        }
+        do {
+            let (data, response) = try await session.data(from: url)
+            switch (response as? HTTPURLResponse)?.statusCode {
+            case 200: return try SponsorBlockAPI.sponsorStatus(from: data, videoID: videoID)
+            case 404: return .unknown
+            default: return nil
+            }
+        } catch {
+            NSLog("[sponsorblock] %@", error.localizedDescription)
+            return nil
+        }
+    }
+
     static func dislikes(videoID: String, server: String) async -> DislikeCounts? {
         guard let url = ReturnYouTubeDislikeAPI.url(videoID: videoID, server: server) else { return nil }
         do {
@@ -32,6 +50,62 @@ enum CommunityServices {
             NSLog("[dislikes] %@", error.localizedDescription)
             return nil
         }
+    }
+}
+
+/// Which of a channel's latest videos SponsorBlock reports as sponsored. Answers are kept on disk,
+/// so that opening a channel again asks only for new videos and old answers.
+actor SponsorChecks {
+    static let shared = SponsorChecks()
+
+    struct Video: Hashable {
+        let id: String
+        let uploadedAt: Date?
+    }
+
+    private static let requestsAtOnce = 4
+    private static let keptFor: TimeInterval = 60 * 24 * 3600
+    private static var cacheURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("sponsor-checks.json")
+    }
+
+    private lazy var checks: [String: SponsorCheck] = {
+        guard let data = try? Data(contentsOf: Self.cacheURL) else { return [:] }
+        return (try? JSONDecoder().decode([String: SponsorCheck].self, from: data)) ?? [:]
+    }()
+
+    /// nil when the server could not be reached for some of the videos: a partial count would look
+    /// like a low one. What did arrive is kept for the next try.
+    func tally(of videos: [Video], server: String) async -> SponsorTally? {
+        let missing = videos.filter { checks[$0.id]?.isFresh(uploadedAt: $0.uploadedAt) != true }
+        if !missing.isEmpty {
+            var queue = missing[...]
+            await withTaskGroup(of: (String, SponsorStatus?).self) { group in
+                func addNext() {
+                    guard !Task.isCancelled, let video = queue.popFirst() else { return }
+                    group.addTask {
+                        (video.id, await CommunityServices.sponsorStatus(videoID: video.id,
+                                                                         server: server))
+                    }
+                }
+                for _ in 0..<Self.requestsAtOnce { addNext() }
+                for await (id, status) in group {
+                    if let status { checks[id] = SponsorCheck(status: status, checkedAt: Date()) }
+                    else { queue = [] } // The server fails or refuses: do not insist.
+                    addNext()
+                }
+            }
+            save()
+        }
+        let statuses = videos.compactMap { checks[$0.id]?.status }
+        return statuses.count == videos.count ? SponsorTally(statuses) : nil
+    }
+
+    private func save() {
+        checks = checks.filter { Date().timeIntervalSince($0.value.checkedAt) < Self.keptFor }
+        guard let data = try? JSONEncoder().encode(checks) else { return }
+        try? data.write(to: Self.cacheURL, options: .atomic)
     }
 }
 

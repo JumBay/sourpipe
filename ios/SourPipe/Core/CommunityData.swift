@@ -85,14 +85,29 @@ public enum SponsorBlockAPI {
     public static func url(videoID: String, settings: SponsorBlockSettings) -> URL? {
         let categories = SponsorCategory.allCases.filter { settings.mode(for: $0) != .off }
         guard !categories.isEmpty else { return nil }
-        var base = settings.server.trimmingCharacters(in: .whitespacesAndNewlines)
+        return url(videoID: videoID, server: settings.server, categories: categories.map(\.rawValue),
+                   actionTypes: ["skip", "poi"])
+    }
+
+    /// Asks for every category, whatever the user skips: a video that only has an intro marked was
+    /// looked at by someone, one with nothing at all perhaps never was.
+    public static func sponsorCheckURL(videoID: String, server: String) -> URL? {
+        url(videoID: videoID, server: server, categories: SponsorCategory.allCases.map(\.rawValue),
+            actionTypes: ["skip", "mute", "full", "poi"])
+    }
+
+    private static func url(videoID: String, server: String, categories: [String],
+                            actionTypes: [String]) -> URL? {
+        var base = server.trimmingCharacters(in: .whitespacesAndNewlines)
         if !base.hasSuffix("/") { base += "/" }
         guard var components = URLComponents(
             string: base + "skipSegments/" + SHA256Hash.hex(videoID).prefix(4)) else { return nil }
-        let names = categories.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
+        func list(_ names: [String]) -> String {
+            "[" + names.map { "\"\($0)\"" }.joined(separator: ",") + "]"
+        }
         components.queryItems = [
-            URLQueryItem(name: "categories", value: "[\(names)]"),
-            URLQueryItem(name: "actionTypes", value: "[\"skip\",\"poi\"]"),
+            URLQueryItem(name: "categories", value: list(categories)),
+            URLQueryItem(name: "actionTypes", value: list(actionTypes)),
         ]
         return components.url
     }
@@ -119,6 +134,80 @@ public enum SponsorBlockAPI {
             return SponsorSegment(uuid: raw.UUID, category: category, isHighlight: isHighlight,
                                   start: raw.segment[0], end: raw.segment[1])
         }.sorted { $0.start < $1.start }
+    }
+
+    /// What the database says of one video. Own products ("selfpromo") are not a sponsor.
+    public static func sponsorStatus(from data: Data, videoID: String) throws -> SponsorStatus {
+        let segments = try JSONDecoder().decode([Video].self, from: data)
+            .filter { $0.videoID == videoID }.flatMap(\.segments)
+        if segments.isEmpty { return .unknown }
+        return segments.contains { $0.category == SponsorCategory.sponsor.rawValue }
+            ? .sponsored : .notReported
+    }
+}
+
+public enum SponsorStatus: String, Codable {
+    case sponsored
+    /// Someone marked other segments, but no sponsor.
+    case notReported
+    /// Nobody marked anything: the video may have a sponsor or not.
+    case unknown
+}
+
+public struct SponsorCheck: Codable, Equatable {
+    public var status: SponsorStatus
+    public var checkedAt: Date
+
+    public init(status: SponsorStatus, checkedAt: Date) {
+        self.status = status
+        self.checkedAt = checkedAt
+    }
+
+    /// Segments mostly come in a video's first days, so an older video is checked again less often.
+    public func isFresh(uploadedAt: Date?, now: Date = Date()) -> Bool {
+        let day: TimeInterval = 24 * 3600
+        let isOld = uploadedAt.map { now.timeIntervalSince($0) > 30 * day } ?? false
+        let lifetime: TimeInterval
+        switch status {
+        case .sponsored: lifetime = 30 * day
+        case .notReported, .unknown: lifetime = isOld ? 14 * day : day
+        }
+        return now.timeIntervalSince(checkedAt) < lifetime
+    }
+}
+
+/// How many of a channel's latest videos SponsorBlock reports as sponsored. Never a total for the
+/// channel: only the videos counted are known.
+public struct SponsorTally: Equatable {
+    public static let videoLimit = 30
+
+    public let sponsored: Int
+    public let unknown: Int
+    public let total: Int
+
+    /// nil when there is nothing to count.
+    public init?(_ statuses: [SponsorStatus]) {
+        guard !statuses.isEmpty else { return nil }
+        total = statuses.count
+        sponsored = statuses.filter { $0 == .sponsored }.count
+        unknown = statuses.filter { $0 == .unknown }.count
+    }
+
+    public var title: String {
+        if total == 1 {
+            switch (sponsored, unknown) {
+            case (1, _): return "The last video is sponsored"
+            case (_, 1): return "No sponsor data for the last video"
+            default: return "No sponsor in the last video"
+            }
+        }
+        return unknown == total ? "No sponsor data for the last \(total) videos"
+            : "\(sponsored) of the last \(total) videos sponsored"
+    }
+
+    public var note: String {
+        guard unknown > 0, unknown < total else { return "Reported by SponsorBlock users" }
+        return "Reported by SponsorBlock users • \(unknown) without data"
     }
 }
 

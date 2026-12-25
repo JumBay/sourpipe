@@ -88,7 +88,7 @@ struct SettingsView: View {
             } header: {
                 Text("Skip segments")
             } footer: {
-                Text("YouTube only. Uses community-submitted segments from sponsor.ajay.app. The server receives the first characters of a hash of the video ID, and your IP address.")
+                Text("YouTube only. Uses community-submitted segments from sponsor.ajay.app. The server receives the first characters of a hash of the video ID, and your IP address. A channel's page asks the same about its last 30 videos, to count the sponsored ones.")
             }
             Section {
                 Toggle("Return YouTube Dislike", isOn: $store.library.settings.dislikesEnabled)

@@ -54,6 +54,17 @@ public enum YouTubeChannelAPI {
         return String(url[range].dropFirst("/channel/".count))
     }
 
+    /// The ID in a video's watch address.
+    public static func videoID(in url: String) -> String? {
+        guard let components = URLComponents(string: url),
+              components.host?.hasSuffix("youtube.com") == true,
+              let id = components.queryItems?.first(where: { $0.name == "v" })?.value,
+              id.range(of: #"^[A-Za-z0-9_-]{11}$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        return id
+    }
+
     public static func aboutRequest(channelID: String) -> URLRequest? {
         request(["continuation": aboutToken(channelID: channelID)],
                 fields: "onResponseReceivedEndpoints(appendContinuationItemsAction(continuationItems("

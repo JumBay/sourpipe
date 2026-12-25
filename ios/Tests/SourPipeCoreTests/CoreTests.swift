@@ -189,6 +189,59 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(segments[1].isHighlight, true)
     }
 
+    func testSponsorCheckAsksForEveryCategoryByHashPrefix() throws {
+        let url = try XCTUnwrap(SponsorBlockAPI.sponsorCheckURL(videoID: "abc",
+                                                                server: "https://sb.example/api"))
+        XCTAssertTrue(url.absoluteString.hasPrefix("https://sb.example/api/skipSegments/ba78?"))
+        let query = try XCTUnwrap(url.query?.removingPercentEncoding)
+        for category in SponsorCategory.allCases {
+            XCTAssertTrue(query.contains("\"\(category.rawValue)\""), category.rawValue)
+        }
+        XCTAssertTrue(query.contains(#""full""#))
+    }
+
+    func testSponsorStatusTellsNoSponsorFromNoData() throws {
+        let json = #"""
+        [{"videoID":"whole","segments":[{"category":"sponsor","actionType":"full","segment":[0,0],"UUID":"a"}]},
+         {"videoID":"own","segments":[
+           {"category":"selfpromo","actionType":"skip","segment":[1,2],"UUID":"b"},
+           {"category":"intro","actionType":"skip","segment":[0,1],"UUID":"c"}]}]
+        """#.data(using: .utf8)!
+        XCTAssertEqual(try SponsorBlockAPI.sponsorStatus(from: json, videoID: "whole"), .sponsored)
+        XCTAssertEqual(try SponsorBlockAPI.sponsorStatus(from: json, videoID: "own"), .notReported)
+        XCTAssertEqual(try SponsorBlockAPI.sponsorStatus(from: json, videoID: "absent"), .unknown)
+    }
+
+    func testSponsorTallySaysWhatItCounted() throws {
+        XCTAssertNil(SponsorTally([]))
+        let mixed = try XCTUnwrap(SponsorTally([.sponsored, .notReported, .unknown, .sponsored]))
+        XCTAssertEqual(mixed.title, "2 of the last 4 videos sponsored")
+        XCTAssertTrue(mixed.note.hasSuffix("1 without data"))
+        XCTAssertEqual(SponsorTally([.notReported, .notReported])?.title,
+                       "0 of the last 2 videos sponsored")
+        XCTAssertEqual(SponsorTally([.unknown, .unknown])?.title,
+                       "No sponsor data for the last 2 videos")
+        XCTAssertEqual(SponsorTally([.sponsored])?.title, "The last video is sponsored")
+    }
+
+    func testSponsorCheckIsKeptLongerForOldVideos() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 24 * 3600
+        let check = SponsorCheck(status: .unknown, checkedAt: now.addingTimeInterval(-2 * day))
+        XCTAssertFalse(check.isFresh(uploadedAt: now.addingTimeInterval(-3 * day), now: now))
+        XCTAssertFalse(check.isFresh(uploadedAt: nil, now: now))
+        XCTAssertTrue(check.isFresh(uploadedAt: now.addingTimeInterval(-90 * day), now: now))
+        let sponsored = SponsorCheck(status: .sponsored, checkedAt: check.checkedAt)
+        XCTAssertTrue(sponsored.isFresh(uploadedAt: nil, now: now))
+    }
+
+    func testVideoIDFromWatchAddress() {
+        XCTAssertEqual(YouTubeChannelAPI.videoID(in: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+                       "dQw4w9WgXcQ")
+        XCTAssertNil(YouTubeChannelAPI.videoID(in: "https://www.youtube.com/watch?v=short"))
+        XCTAssertNil(YouTubeChannelAPI.videoID(in: "https://example.com/watch?v=dQw4w9WgXcQ"))
+    }
+
     func testSkipPlanner() {
         var settings = SponsorBlockSettings()
         let sponsor = SponsorSegment(uuid: "s", category: .sponsor, start: 10, end: 20)

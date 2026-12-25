@@ -12,6 +12,22 @@ struct ChannelView: View {
     @State private var about: ChannelAbout?
     @State private var uploads: ChannelUploads?
     @State private var isLoadingAbout = false
+    /// The channel's latest videos, once its videos tab has loaded.
+    @State private var latestVideos: [SponsorChecks.Video] = []
+    @State private var sponsors: SponsorTally?
+    @State private var isCountingSponsors = false
+
+    private struct SponsorQuery: Hashable {
+        let videos: [SponsorChecks.Video]
+        let server: String
+    }
+
+    /// nil, so no request at all, unless SponsorBlock is on.
+    private var sponsorQuery: SponsorQuery? {
+        let settings = store.library.settings
+        guard settings.sponsorBlockEnabled, !latestVideos.isEmpty else { return nil }
+        return SponsorQuery(videos: latestVideos, server: settings.sponsorBlock.server)
+    }
 
     /// Known at once from most links; a handle's only once the channel has loaded.
     private var youTubeID: String? {
@@ -71,6 +87,7 @@ struct ChannelView: View {
         .task { if channel == nil { await load() } }
         .task(id: tab) { await loadTab() }
         .task(id: youTubeID) { await loadAbout() }
+        .task(id: sponsorQuery) { await countSponsors() }
     }
 
     private func header(_ channel: ChannelDetails) -> some View {
@@ -88,10 +105,37 @@ struct ChannelView: View {
             if about != nil || uploads != nil || isLoadingAbout {
                 ChannelAboutView(about: about, uploads: uploads, isLoading: isLoadingAbout)
             }
+            sponsorCount
             if let description = channel.description, !description.isEmpty {
                 ExpandableText(text: description).foregroundColor(.secondary)
             }
         }
+    }
+
+    @ViewBuilder private var sponsorCount: some View {
+        if sponsorQuery != nil, let sponsors {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(sponsors.title).font(.subheadline.weight(.semibold))
+                Text(sponsors.note).font(.caption).foregroundColor(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        } else if isCountingSponsors {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Looking for sponsored videos…").font(.subheadline)
+                Text(" ").font(.caption)
+            }
+            .foregroundColor(.secondary)
+        }
+    }
+
+    private func countSponsors() async {
+        sponsors = nil
+        guard let query = sponsorQuery else { return }
+        isCountingSponsors = true
+        let tally = await SponsorChecks.shared.tally(of: query.videos, server: query.server)
+        guard !Task.isCancelled else { return }
+        sponsors = tally
+        isCountingSponsors = false
     }
 
     /// Beside the channel's own loading, never before it: these numbers can come late or not at all.
@@ -123,6 +167,19 @@ struct ChannelView: View {
         await model.load(serviceId: serviceId, source: .channelTab(token: token)) {
             try await Extractor.channelTab(serviceId: serviceId, token: token)
         }
+        // Newest first, without the Shorts and lives, which YouTube lists in tabs of their own.
+        guard serviceId == 0, tab.name == "videos", self.tab == tab, !Task.isCancelled else { return }
+        latestVideos = model.items
+            .filter { $0.type == .stream && !$0.isLive && $0.isShort != true }
+            .compactMap { item in
+                YouTubeChannelAPI.videoID(in: item.url).map {
+                    // The extractor gives milliseconds.
+                    SponsorChecks.Video(id: $0, uploadedAt: item.uploadDate.map {
+                        Date(timeIntervalSince1970: $0 / 1000)
+                    })
+                }
+            }
+            .prefix(SponsorTally.videoLimit).map { $0 }
     }
 }
 
