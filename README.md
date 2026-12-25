@@ -73,7 +73,11 @@ of the services it supports. It uses its own name so that bug reports come here 
 - Subscriptions with a "What's new" feed and feed groups, history, local playlists and bookmarked
   playlists. Library opens on the subscriptions, with each channel's subscriber count, and has
   Playlists, History and Downloads as tabs.
-- Downloads, which also appear in the Files app and play offline.
+- Downloads as audio or video, one by one or a whole playlist at a time, in a queue that shows its
+  progress, resumes what was cut and skips what is already there. They also appear in the Files app.
+- Playlists offline: a saved file plays instead of the stream, even online, one after the other with
+  the screen locked; without a network the rest is skipped. A YouTube playlist is kept in the library,
+  and any playlist can download the videos added to it later.
 - Import a full backup from NewPipe, Tubular or PipePipe: subscriptions, history with resume positions
   and play counts, playlists, bookmarks, feed groups and searches. Export it on Android from
   Settings > Backup and restore, then use Settings > Import NewPipe backup here. Nothing in the library

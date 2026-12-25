@@ -74,58 +74,6 @@ struct StreamItemMenu: View {
     }
 }
 
-/// Picks a quality for a video chosen from a list, which has no stream details loaded yet.
-struct DownloadSheet: View {
-    let item: InfoItem
-    @EnvironmentObject private var downloads: DownloadManager
-    @Environment(\.dismiss) private var dismiss
-    @State private var details: StreamDetails?
-    @State private var error: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let details {
-                    let options = PlaybackPlanner.downloadOptions(for: details)
-                    if options.isEmpty {
-                        Text("Nothing downloadable").foregroundColor(.secondary)
-                    }
-                    ForEach(options.indices, id: \.self) { index in
-                        Button(options[index].label) {
-                            downloads.start(options[index], details: details)
-                            dismiss()
-                        }
-                    }
-                } else if let error {
-                    StatusView(title: "Could not load this video", message: error) {
-                        Task { await load() }
-                    }
-                } else {
-                    HStack { Spacer(); ProgressView(); Spacer() }
-                }
-            }
-            .navigationTitle(item.name.isEmpty ? "Download" : item.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .task { if details == nil { await load() } }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func load() async {
-        do {
-            error = nil
-            details = try await Extractor.stream(serviceId: item.serviceId, url: item.url)
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-}
-
 /// NewPipe's buttons above a list of videos: play it all in the player, the background or a popup.
 struct PlayAllButtons: View {
     let items: [InfoItem]
@@ -133,19 +81,19 @@ struct PlayAllButtons: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button { controllers?.player.play(items, startingAt: 0) } label: {
+            Button { controllers?.player.playPlaylist(items) } label: {
                 Label("Play all", systemImage: "play.fill")
                     .frame(maxWidth: .infinity)
             }
-            Button { controllers?.player.play(items, startingAt: 0, mode: .background) } label: {
+            Button { controllers?.player.playPlaylist(items, mode: .background) } label: {
                 Label("Background", systemImage: "headphones")
                     .frame(maxWidth: .infinity)
             }
-            Button { controllers?.player.play(items, startingAt: 0, mode: .popup) } label: {
+            Button { controllers?.player.playPlaylist(items, mode: .popup) } label: {
                 Label("Popup", systemImage: "pip.enter")
                     .frame(maxWidth: .infinity)
             }
-            Button { controllers?.player.play(items.shuffled(), startingAt: 0) } label: {
+            Button { controllers?.player.playPlaylist(items, shuffled: true) } label: {
                 Image(systemName: "shuffle")
             }
             .accessibilityLabel("Shuffle")
@@ -175,16 +123,16 @@ struct PlayAllMenu: View {
 
     var body: some View {
         Menu {
-            Button { controllers?.player.play(items, startingAt: 0) } label: {
+            Button { controllers?.player.playPlaylist(items) } label: {
                 Label("Play all", systemImage: "play.fill")
             }
-            Button { controllers?.player.play(items, startingAt: 0, mode: .background) } label: {
+            Button { controllers?.player.playPlaylist(items, mode: .background) } label: {
                 Label("Play all in background", systemImage: "headphones")
             }
-            Button { controllers?.player.play(items, startingAt: 0, mode: .popup) } label: {
+            Button { controllers?.player.playPlaylist(items, mode: .popup) } label: {
                 Label("Play all in popup", systemImage: "pip.enter")
             }
-            Button { controllers?.player.play(items.shuffled(), startingAt: 0) } label: {
+            Button { controllers?.player.playPlaylist(items, shuffled: true) } label: {
                 Label("Shuffle", systemImage: "shuffle")
             }
         } label: {

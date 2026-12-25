@@ -5,8 +5,14 @@ import SwiftUI
 @MainActor
 final class AppStore: ObservableObject {
     @Published var library: LibraryData {
-        didSet { scheduleSave() }
+        didSet {
+            scheduleSave()
+            if library.downloads != oldValue.downloads { refreshOffline() }
+        }
     }
+    /// The downloads whose file is there. Files can delete one while the app is away, so this is
+    /// read again each time the app comes back.
+    @Published private(set) var offline = OfflineIndex()
     @Published var services: [ServiceInfo] = []
     @Published var startupError: String?
 
@@ -16,11 +22,30 @@ final class AppStore: ObservableObject {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
-    /// Library data is not a user document, so it stays out of the Files app.
-    private nonisolated static var fileURL: URL {
+    /// What is not a user document stays out of the Files app.
+    nonisolated static var support: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("library.json")
+        return dir
+    }
+
+    private nonisolated static var fileURL: URL { support.appendingPathComponent("library.json") }
+
+    /// A folder for what can be downloaded again: gigabytes of it have no place in a backup.
+    nonisolated static func createFolder(_ url: URL) {
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        var url = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+    }
+
+    nonisolated static func file(of record: DownloadRecord) -> URL {
+        documents.appendingPathComponent(record.fileName)
+    }
+
+    nonisolated static func artworkFile(of record: DownloadRecord) -> URL {
+        support.appendingPathComponent("Artwork/\(record.id.uuidString).jpg")
     }
 
     /// The file is there but iOS keeps it locked: the iPhone restarted and was not unlocked since,
@@ -52,6 +77,37 @@ final class AppStore: ObservableObject {
             if let region = Locale.current.regionCode { fresh.settings.country = region }
             library = fresh
         }
+        refreshOffline()
+    }
+
+    // MARK: Offline
+
+    func refreshOffline() {
+        var files: [String: Int64] = [:]
+        let folder = Self.documents.appendingPathComponent("Downloads", isDirectory: true)
+        for file in (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? [] {
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            files["Downloads/" + file.lastPathComponent] = Int64(size)
+        }
+        let index = OfflineIndex(records: library.downloads, files: files)
+        if index != offline { offline = index }
+    }
+
+    /// The picture saved with a download, or nil.
+    func localArtwork(for item: InfoItem) -> URL? {
+        for record in offline.records(for: [item]) {
+            let file = Self.artworkFile(of: record)
+            if FileManager.default.fileExists(atPath: file.path) { return file }
+        }
+        return nil
+    }
+
+    func add(_ item: InfoItem, toPlaylist id: UUID) {
+        library.add(item, toPlaylist: id)
+        if let kind = library.playlists.first(where: { $0.id == id })?.keepsOffline {
+            library.requestDownloads([item], kind: kind, offline: offline)
+        }
     }
 
     private func loadUnlocked() {
@@ -60,6 +116,7 @@ final class AppStore: ObservableObject {
         library = loaded
         saveTask?.cancel()
         isLocked = false
+        refreshOffline()
     }
 
     func start() async {

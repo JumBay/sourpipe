@@ -15,6 +15,11 @@ public enum PlaybackSource: Equatable {
         case .file(_, let label), .merged(_, _, let label): return label
         }
     }
+
+    public var isAudio: Bool {
+        if case .file(_, let label) = self { return label.hasPrefix("Audio") }
+        return false
+    }
 }
 
 public struct PlaybackPreferences: Equatable {
@@ -150,5 +155,25 @@ public enum PlaybackPlanner {
             return false
         }
         return direct + merged + audio.prefix(1)
+    }
+
+    /// Large enough for a phone, at half the size of 1080p. The other formats stay one tap away.
+    public static let usualDownloadHeight = 720
+
+    /// The format to save: the one chosen by name when it is still offered, else the usual one for
+    /// this kind. `maxHeight` is the user's limit, 0 for none.
+    public static func downloadSource(for stream: StreamDetails, kind: DownloadKind,
+                                      label: String? = nil, maxHeight: Int = 0) -> PlaybackSource? {
+        let options = downloadOptions(for: stream).filter { $0.isAudio == (kind == .audio) }
+        if let label, let chosen = options.first(where: { $0.label == label }) { return chosen }
+        guard kind == .video else { return options.first }
+        // The label gives the short side, also for a vertical video.
+        let sized = options.map { (source: $0, height: Int($0.label.prefix { $0.isNumber }) ?? 0) }
+        let limit = maxHeight > 0 ? maxHeight : usualDownloadHeight
+        let within = sized.filter { $0.height <= limit }
+        guard let best = within.map(\.height).max() else {
+            return sized.min { $0.height < $1.height }?.source
+        }
+        return within.first { $0.height == best }?.source
     }
 }

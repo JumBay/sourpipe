@@ -79,6 +79,8 @@ public struct CarScreens {
     public var library: LibraryData
     public var isOnline: Bool
     public var playingURL: String?
+    /// The picture of a video: one kept on the iPhone, when there is.
+    public var artwork: (InfoItem) -> URL? = { $0.thumbnails.best(minWidth: 240) }
     private let offline: OfflineIndex
 
     /// Long lists are for the iPhone: the car shows the start and plays the rest.
@@ -112,14 +114,17 @@ public struct CarScreens {
         }
         let local = library.playlists.filter { !$0.items.isEmpty }.map { playlist -> CarRow in
             var row = CarRow(title: playlist.name, detail: summary(of: playlist.items),
-                             image: playlist.items.first?.thumbnails.best(minWidth: 240),
+                             image: playlist.items.first.flatMap(artwork),
                              symbol: "music.note.list", action: .openPlaylist(playlist.id))
             row.isEnabled = playlist.items.contains(where: canPlay)
             return row
         }
-        let bookmarks = library.savedPlaylists.map { item -> CarRow in
+        // One also kept as a playlist here is above already.
+        let bookmarks = library.savedPlaylists.filter {
+            library.playlist(from: PlaylistSource(serviceId: $0.serviceId, url: $0.url)) == nil
+        }.map { item -> CarRow in
             var row = CarRow(title: item.name, detail: Format.subtitle(for: item),
-                             image: item.thumbnails.best(minWidth: 240), symbol: "bookmark",
+                             image: artwork(item), symbol: "bookmark",
                              action: .openBookmark(item))
             row.isEnabled = isOnline
             return row
@@ -209,7 +214,7 @@ public struct CarScreens {
         let length = item.isLive ? "Live" : item.duration.map(Format.duration)
         let detail = [item.uploaderName, length].compactMap { $0 }.filter { !$0.isEmpty }
         var row = CarRow(title: item.name, detail: detail.joined(separator: " • "),
-                         image: item.thumbnails.best(minWidth: 240), symbol: "waveform",
+                         image: artwork(item), symbol: "waveform",
                          action: action)
         row.isRemote = !isDownloaded(item)
         row.isEnabled = isOnline || !row.isRemote

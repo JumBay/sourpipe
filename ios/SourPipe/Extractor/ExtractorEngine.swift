@@ -123,6 +123,12 @@ final class ExtractorEngine: NSObject {
 
     private func http(method: String, url: String, headersJson: String, bodyBase64: String?,
                       callback: JSValue) {
+        #if DEBUG
+        if OfflineTest.isOn {
+            callback.call(withArguments: [NSNull(), "Offline for a test"])
+            return
+        }
+        #endif
         guard let target = URL(string: url) else {
             callback.call(withArguments: [NSNull(), "Invalid URL: \(url)"])
             return
@@ -282,8 +288,9 @@ enum Extractor {
         try await call("playlist", ["serviceId": serviceId, "url": url])
     }
 
-    static func stream(serviceId: Int, url: String) async throws -> StreamDetails {
-        try await call("stream", ["serviceId": serviceId, "url": url])
+    static func stream(serviceId: Int, url: String,
+                       on engine: ExtractorEngine = .shared) async throws -> StreamDetails {
+        try await call("stream", ["serviceId": serviceId, "url": url], on: engine)
     }
 
     static func comments(serviceId: Int, url: String) async throws -> CommentPage {

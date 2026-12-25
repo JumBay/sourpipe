@@ -315,6 +315,8 @@ public struct ExtractorFailure: Error, Codable, LocalizedError {
         case "unavailable": return "This content is not available."
         case "unsupported": return "This content is not supported."
         case "network": return "Network error: \(message)"
+        case "refused": return "The service refused the download (\(message))."
+        case "format": return message
         default: return "Extraction failed: \(message)"
         }
     }

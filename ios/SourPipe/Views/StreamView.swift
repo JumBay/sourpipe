@@ -5,6 +5,8 @@ struct StreamView: View {
     let item: InfoItem
     /// Starts playback when the page opens; the mini player's page passes false.
     var autoplay = true
+    /// The list the video was opened from: it plays on from there.
+    var list: [InfoItem] = []
 
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var store: AppStore
@@ -21,7 +23,7 @@ struct StreamView: View {
 
     /// Known from most addresses, so asked beside the details: the answer is mostly there first.
     private var sponsorshipQuery: SponsorshipQuery? {
-        guard item.serviceId == 0, !isDownload,
+        guard item.serviceId == 0, NetworkStatus.shared.isOnline,
               let id = YouTubeChannelAPI.videoID(in: item.url) ?? details?.id else { return nil }
         let settings = store.library.settings
         return SponsorshipQuery(
@@ -32,7 +34,7 @@ struct StreamView: View {
     }
 
     private var isCurrent: Bool { player.isCurrent(url: item.url) }
-    /// A downloaded file plays offline, so the page shows what was saved and fetches nothing.
+    /// A downloaded file plays offline: the page shows what was saved, until the rest is read.
     private var isDownload: Bool { isCurrent && player.isPlayingDownload }
 
     /// The player area shows this failure, so the list below must not keep spinning.
@@ -51,10 +53,10 @@ struct StreamView: View {
         VStack(spacing: 0) {
             playerArea
             List {
-                if isDownload, let entry = player.current {
-                    DownloadedDetailsSection(item: entry.item)
-                } else if let details {
+                if let details {
                     StreamDetailsSection(details: details, sponsorship: sponsorship)
+                } else if isDownload, let entry = player.current {
+                    DownloadedDetailsSection(item: entry.item)
                 } else if let error, !isCurrent {
                     StatusView(title: "Could not load this stream", message: error) {
                         Task { await load() }
@@ -88,15 +90,17 @@ struct StreamView: View {
             started = true
             if isCurrent { return }
             if autoplay {
-                player.play(item)
-            } else if !isDownload {
+                play()
+            } else {
                 await load()
             }
         }
         .task(id: sponsorshipQuery) { await loadSponsorship() }
         // Coming back to a page after another stream took over: show its details, not a spinner.
-        .task(id: isCurrent) {
-            if !isCurrent, loaded == nil, started { await load() }
+        // A download plays without them, so nothing else would bring them.
+        .task(id: "\(isCurrent)/\(isDownload)") {
+            guard loaded == nil, started else { return }
+            if !isCurrent || (isDownload && NetworkStatus.shared.isOnline) { await load() }
         }
     }
 
@@ -133,14 +137,7 @@ struct StreamView: View {
                             .foregroundColor(.white)
                             .multilineTextAlignment(.center)
                         Button("Try again") {
-                            if isDownload,
-                               let record = store.library.downloads.first(where: {
-                                   $0.item.url == item.url
-                               }) {
-                                player.playDownload(record)
-                            } else {
-                                player.play(item)
-                            }
+                            player.reload()
                         }
                             .buttonStyle(.bordered)
                             .tint(.white)
@@ -173,7 +170,7 @@ struct StreamView: View {
             } else {
                 Thumbnail(url: artworkURL)
                 Button {
-                    player.play(item)
+                    play()
                 } label: {
                     Image(systemName: "play.circle.fill")
                         .font(.system(size: 56))
@@ -196,6 +193,14 @@ struct StreamView: View {
         AudioControls(clock: player.clock)
     }
 
+    private func play() {
+        if let index = list.firstIndex(of: item) {
+            player.playPlaylist(list, startingAt: index)
+        } else {
+            player.play(item)
+        }
+    }
+
     private func load() async {
         do {
             error = nil
@@ -211,7 +216,6 @@ struct StreamDetailsSection: View {
     let sponsorship: Sponsorship?
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlayerController
-    @Environment(\.controllers) private var controllers
     @State private var pane = Pane.related
     @State private var dislikes: DislikeCounts?
 
@@ -371,17 +375,7 @@ struct StreamDetailsSection: View {
                 } label: {
                     Label("Quality", systemImage: "slider.horizontal.3")
                 }
-                Menu {
-                    let options = PlaybackPlanner.downloadOptions(for: details)
-                    if options.isEmpty { Text("Nothing downloadable") }
-                    ForEach(options.indices, id: \.self) { index in
-                        Button(options[index].label) {
-                            controllers?.downloads.start(options[index], details: details)
-                        }
-                    }
-                } label: {
-                    Label("Download", systemImage: "arrow.down.circle")
-                }
+                DownloadMenu(details: details)
                 Menu {
                     AddToPlaylistMenu(item: details.asItem)
                     Button { player.enqueue(details.asItem) } label: {
@@ -443,6 +437,11 @@ struct QueueSection: View {
     var body: some View {
         if player.queue.isEmpty {
             Text("The queue is empty").foregroundColor(.secondary)
+        }
+        if player.queue.count > 1 {
+            Toggle("Shuffle", isOn: Binding(get: { player.isShuffled },
+                                            set: { player.setShuffled($0) }))
+                .font(.footnote)
         }
         ForEach(player.queue) { entry in
             Button {

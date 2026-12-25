@@ -59,8 +59,12 @@ final class CarPlayController: NSObject {
     // MARK: Pages
 
     private var screens: CarScreens {
-        CarScreens(library: store.library, offline: store.offline, isOnline: network.isOnline,
-                   playingURL: player.current?.item.url)
+        var screens = CarScreens(library: store.library, offline: store.offline,
+                                 isOnline: network.isOnline, playingURL: player.current?.item.url)
+        screens.artwork = { [store] in
+            store.localArtwork(for: $0) ?? $0.thumbnails.best(minWidth: 240)
+        }
+        return screens
     }
 
     private func makeTabs() {
