@@ -5,7 +5,10 @@
 "What do you want to listen to?" = "Que veux-tu écouter ?";
 "There is no network. Your downloads still play." = "Il n'y a pas de réseau. Tes téléchargements marchent toujours.";
 "SourPipe found nothing for that." = "SourPipe n'a rien trouvé.";
-"Playing %@" = "Voici %@";
+"Searching for %@" = "Je cherche %@";
+"Searching…" = "Recherche…";
+"Searching “%@”…" = "Recherche de « %@ »…";
+"The search failed. Try again." = "La recherche a échoué. Réessaie.";
 "SourPipe could not play this video." = "SourPipe n'a pas pu lire cette vidéo.";
 "Resume playback" = "Reprendre la lecture";
 "Nothing was played in SourPipe yet." = "Rien n'a encore été lu dans SourPipe.";

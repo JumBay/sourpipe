@@ -11,6 +11,36 @@ enum MediaMerge {
     /// With `expected` (the service's duration in whole seconds) as a fallback cap.
     static func composition(video: URL?, audio: URL?, expected: Double? = nil) async throws
         -> AVMutableComposition {
+        for url in [video, audio].compactMap({ $0 }) { try await checkServed(url) }
+        return try await build(video: video, audio: audio, expected: expected)
+    }
+
+    /// A composition plays silence, with no error, where its file is refused, and YouTube may give
+    /// the start of a file and refuse the rest. So ask for the last byte before trusting it.
+    private static func checkServed(_ url: URL) async throws {
+        guard !url.isFileURL else { return }
+        func ask(_ range: String) async -> HTTPURLResponse? {
+            var request = URLRequest(url: url)
+            request.setValue(range, forHTTPHeaderField: "Range")
+            request.setValue(ExtractorEngine.userAgent, forHTTPHeaderField: "User-Agent")
+            request.timeoutInterval = 10
+            guard let (bytes, response) = try? await URLSession.shared.bytes(for: request) else {
+                return nil
+            }
+            bytes.task.cancel()
+            return response as? HTTPURLResponse
+        }
+        var answer = await ask("bytes=0-1")
+        if let total = ByteRange.total(contentRange: answer?.value(forHTTPHeaderField: "Content-Range")) {
+            answer = await ask("bytes=\(total - 1)-\(total - 1)")
+        }
+        // No answer at all is the network's fault, which AVPlayer waits out.
+        guard let status = answer?.statusCode, status >= 400 else { return }
+        throw ExtractorFailure(kind: "refused", message: "HTTP \(status)")
+    }
+
+    private static func build(video: URL?, audio: URL?, expected: Double?) async throws
+        -> AVMutableComposition {
         let composition = AVMutableComposition()
         var limit: CMTime?
         if let video {
@@ -37,7 +67,8 @@ enum MediaMerge {
     }
 
     /// One file as an asset: unchanged if ordinary, cut to its real length if fragmented.
-    static func asset(for url: URL, expected: Double? = nil) async -> AVAsset {
+    static func asset(for url: URL, expected: Double? = nil) async throws -> AVAsset {
+        try await checkServed(url)
         let plain = AVURLAsset(url: url)
         if await indexedLength(of: url) == nil {
             // No index read (a failed request, say): still cap a length that is clearly doubled.
@@ -47,8 +78,18 @@ enum MediaMerge {
         }
         let hasVideo = !((try? await plain.loadTracks(withMediaType: .video)) ?? []).isEmpty
         let hasAudio = !((try? await plain.loadTracks(withMediaType: .audio)) ?? []).isEmpty
-        return (try? await composition(video: hasVideo ? url : nil, audio: hasAudio ? url : nil,
-                                       expected: expected)) ?? plain
+        // An empty composition would end at once; the plain file fails, and says why.
+        guard hasVideo || hasAudio else { return plain }
+        return (try? await build(video: hasVideo ? url : nil, audio: hasAudio ? url : nil,
+                                 expected: expected)) ?? plain
+    }
+
+    /// The sound of an adaptive stream apart from its picture, or nil to play the stream itself.
+    static func audioPlaylist(of master: URL) async -> URL? {
+        var request = URLRequest(url: master)
+        request.timeoutInterval = 8
+        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+        return HLSMaster.audio(in: String(decoding: data, as: UTF8.self), base: master)
     }
 
     /// The indexed length if the file is fragmented, or nil for an ordinary file.

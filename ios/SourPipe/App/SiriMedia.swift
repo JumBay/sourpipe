@@ -9,8 +9,13 @@ final class SiriMedia: NSObject {
         Bundle.main.object(forInfoDictionaryKey: "SourPipeSiri") as? String == "YES"
     }
 
-    /// Found while resolving, played when Siri hands the request over.
-    private var found: [String: [InfoItem]] = [:]
+    private enum Choice {
+        case items([InfoItem])
+        case search(String)
+    }
+
+    /// Chosen while resolving, played when Siri hands the request over.
+    private var chosen: [String: Choice] = [:]
 
     /// Asking without the capability stops the app.
     func start() {
@@ -29,7 +34,7 @@ final class SiriMedia: NSObject {
                                                    of: .mediaPlaylistTitle)
     }
 
-    private func items(for intent: INPlayMediaIntent) async throws -> (name: String, items: [InfoItem]) {
+    private func choice(for intent: INPlayMediaIntent) -> (name: String, choice: Choice) {
         let model = AppModel.shared
         let library = model.store.library
         let search = intent.mediaSearch
@@ -41,17 +46,16 @@ final class SiriMedia: NSObject {
         switch request {
         case .resume:
             if let saved = model.player.savedQueue, let current = saved.current {
-                return (current.name, Array(saved.items[saved.index...]))
+                return (current.name, .items(Array(saved.items[saved.index...])))
             }
-            return ("SourPipe", library.downloadedItems(offline: model.store.offline))
+            return ("SourPipe", .items(library.downloadedItems(offline: model.store.offline)))
         case .downloads:
-            return ("Downloads", library.downloadedItems(offline: model.store.offline))
+            return ("Downloads", .items(library.downloadedItems(offline: model.store.offline)))
         case .playlist(let id):
             let playlist = library.playlists.first { $0.id == id }
-            return (playlist?.name ?? "Playlist", playlist?.items ?? [])
+            return (playlist?.name ?? "Playlist", .items(playlist?.items ?? []))
         case .search(let query):
-            let videos = try await model.videos(for: query)
-            return (videos.first?.name ?? query, videos)
+            return (query, .search(query))
         }
     }
 }
@@ -59,35 +63,45 @@ final class SiriMedia: NSObject {
 extension SiriMedia: @preconcurrency INPlayMediaIntentHandling {
     func resolveMediaItems(for intent: INPlayMediaIntent,
                            with completion: @escaping ([INPlayMediaMediaItemResolutionResult]) -> Void) {
-        Task {
-            do {
-                let (name, items) = try await items(for: intent)
-                guard let first = items.first else {
-                    return completion([.unsupported(forReason: .unsupportedMediaType)])
-                }
-                found = [first.url: items]
-                completion([.success(with: INMediaItem(identifier: first.url, title: name,
-                                                       type: .music, artwork: nil,
-                                                       artist: first.uploaderName))])
-            } catch {
-                NSLog("[siri] search failed: %@", error.localizedDescription)
-                completion([.unsupported(forReason: .serviceUnavailable)])
+        let (name, choice) = choice(for: intent)
+        let id: String
+        var artist: String?
+        switch choice {
+        case .items(let items):
+            guard let first = items.first else {
+                return completion([.unsupported(forReason: .unsupportedMediaType)])
             }
+            id = first.url
+            artist = first.uploaderName
+        case .search(let query):
+            // Siri shows nothing while it waits for an answer: take the words now, search after.
+            guard NetworkStatus.shared.isOnline else {
+                return completion([.unsupported(forReason: .serviceUnavailable)])
+            }
+            id = "search:" + query
         }
+        chosen = [id: choice]
+        completion([.success(with: INMediaItem(identifier: id, title: name, type: .music,
+                                               artwork: nil, artist: artist))])
     }
 
     func handle(intent: INPlayMediaIntent, completion: @escaping (INPlayMediaIntentResponse) -> Void) {
-        guard let id = intent.mediaItems?.first?.identifier, let items = found[id] else {
-            return completion(INPlayMediaIntentResponse(code: .failure, userActivity: nil))
-        }
         let player = AppModel.shared.player
-        player.playPlaylist(items, shuffled: intent.playShuffled ?? false, mode: .background)
-        Task {
-            do {
-                try await player.waitUntilPlaying(seconds: 8)
-                completion(INPlayMediaIntentResponse(code: .success, userActivity: nil))
-            } catch {
-                completion(INPlayMediaIntentResponse(code: .failure, userActivity: nil))
+        switch intent.mediaItems?.first?.identifier.flatMap({ chosen[$0] }) {
+        case nil:
+            completion(INPlayMediaIntentResponse(code: .failure, userActivity: nil))
+        case .search(let query):
+            player.searchAndPlay(query)
+            completion(INPlayMediaIntentResponse(code: .success, userActivity: nil))
+        case .items(let items):
+            player.playPlaylist(items, shuffled: intent.playShuffled ?? false, mode: .background)
+            Task {
+                do {
+                    try await player.waitUntilPlaying(seconds: 8)
+                    completion(INPlayMediaIntentResponse(code: .success, userActivity: nil))
+                } catch {
+                    completion(INPlayMediaIntentResponse(code: .failure, userActivity: nil))
+                }
             }
         }
     }

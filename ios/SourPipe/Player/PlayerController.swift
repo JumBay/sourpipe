@@ -113,6 +113,12 @@ final class PlayerController: ObservableObject {
     private var segmentTask: Task<Void, Never>?
     private var recentSkipTask: Task<Void, Never>?
     let keeper = QueueKeeper()
+    /// What a voice search looks for, while it does. See VoiceSearch.
+    @Published var searching: String?
+    var searchTask: Task<Void, Never>?
+    /// Asked through Siri, whose end must start the sound even if nothing played before.
+    var startedByVoice = false
+    let searchSound = SearchSound()
     private var interruptionObserver: NSObjectProtocol?
     /// The mode asked for; an entry of which only the sound is saved plays as audio in any mode.
     private var wantsAudioOnly = false
@@ -197,6 +203,7 @@ final class PlayerController: ObservableObject {
     private func play(_ entries: [QueueEntry], startingAt start: Int = 0, shuffled: Bool = false,
                       mode: PlayMode = .normal) {
         guard !entries.isEmpty else { return }
+        cancelSearch()
         switch mode {
         case .normal: wantsAudioOnly = store.library.settings.audioOnly
         case .background: wantsAudioOnly = true
@@ -286,6 +293,8 @@ final class PlayerController: ObservableObject {
     }
 
     func stop() {
+        cancelSearch()
+        searchSound.stop()
         savePosition()
         loadTask?.cancel()
         player.replaceCurrentItem(with: nil)
@@ -441,14 +450,14 @@ final class PlayerController: ObservableObject {
         loadCurrent()
     }
 
-    private func beginLoadingGrant() {
+    func beginLoadingGrant() {
         guard loadingGrant == .invalid else { return }
         loadingGrant = UIApplication.shared.beginBackgroundTask(withName: "Next video") { [weak self] in
             MainActor.assumeIsolated { self?.endLoadingGrant() }
         }
     }
 
-    private func endLoadingGrant() {
+    func endLoadingGrant() {
         guard loadingGrant != .invalid else { return }
         UIApplication.shared.endBackgroundTask(loadingGrant)
         loadingGrant = .invalid
@@ -477,6 +486,7 @@ final class PlayerController: ObservableObject {
             }
             return
         }
+        loadTask?.cancel()
         sourceLabel = source.label
         clearItemObservers()
         let expected = current?.id
@@ -485,16 +495,34 @@ final class PlayerController: ObservableObject {
         knownLength = (stated ?? 0) > 0 && !(current?.item.isLive ?? false) ? (stated! + 1) : nil
         switch source {
         case .hls(let url):
-            attach(AVPlayerItem(asset: AVURLAsset(url: url)), resumeAt: seconds_)
+            guard isAudioOnly else {
+                attach(AVPlayerItem(asset: AVURLAsset(url: url)), resumeAt: seconds_)
+                break
+            }
+            loadTask = Task { [weak self] in
+                let sound = await MediaMerge.audioPlaylist(of: url)
+                guard let self, !Task.isCancelled, self.current?.id == expected else { return }
+                self.attach(AVPlayerItem(asset: AVURLAsset(url: sound ?? url)), resumeAt: seconds_)
+            }
         case .file(let url, _):
             let duration = details.map { Double($0.duration) }
                 ?? current.flatMap { $0.item.duration.map(Double.init) }
             loadTask = Task { [weak self] in
                 let indexed = await MediaMerge.indexedLength(of: url)
                 if let indexed { self?.knownLength = indexed }
-                let asset = await MediaMerge.asset(for: url, expected: duration)
+                let asset: AVAsset?
+                do {
+                    asset = try await MediaMerge.asset(for: url, expected: duration)
+                } catch {
+                    NSLog("[player] file refused: %@", error.localizedDescription)
+                    asset = nil
+                }
                 guard let self, !Task.isCancelled, self.current?.id == expected else { return }
-                self.attach(AVPlayerItem(asset: asset), resumeAt: seconds_)
+                if let asset {
+                    self.attach(AVPlayerItem(asset: asset), resumeAt: seconds_)
+                } else {
+                    self.tryNextSource(resumeAt: seconds_)
+                }
             }
         case .merged(let video, let audio, _):
             let duration = details.map { Double($0.duration) }
@@ -566,7 +594,7 @@ final class PlayerController: ObservableObject {
     private func applyQualityLimit(to item: AVPlayerItem? = nil) {
         guard let item = item ?? player.currentItem else { return }
         if isAudioOnly {
-            // The adaptive stream always has a picture: take the smallest, which nobody sees.
+            // When the adaptive stream has no sound apart: the smallest picture, which nobody sees.
             item.preferredMaximumResolution = CGSize(width: 1, height: 1)
             return
         }
@@ -602,6 +630,7 @@ final class PlayerController: ObservableObject {
 
     /// From the car, the lock screen or headphones too: with nothing loaded, the last queue.
     func resumePlaying() {
+        guard searching == nil else { return searchSound.start() }
         guard current != nil else { return resumeSavedQueue() }
         // A tunnel, perhaps: what failed is worth another try.
         if case .failed = state { return loadCurrent() }
@@ -610,6 +639,7 @@ final class PlayerController: ObservableObject {
     }
 
     func togglePlayPause() {
+        if searching != nil { return cancelSearch() }
         if player.timeControlStatus == .paused {
             resumePlaying()
         } else {
@@ -784,7 +814,7 @@ final class PlayerController: ObservableObject {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
     }
 
-    private func activateAudioSession() {
+    func activateAudioSession() {
         try? AVAudioSession.sharedInstance().setActive(true)
     }
 
@@ -797,7 +827,10 @@ final class PlayerController: ObservableObject {
             }
         }
         handle(center.playCommand) { [weak self] in self?.resumePlaying() }
-        handle(center.pauseCommand) { [weak self] in self?.player.pause() }
+        handle(center.pauseCommand) { [weak self] in
+            self?.cancelSearch()
+            self?.player.pause()
+        }
         handle(center.togglePlayPauseCommand) { [weak self] in self?.togglePlayPause() }
         handle(center.nextTrackCommand) { [weak self] in self?.next() }
         handle(center.previousTrackCommand) { [weak self] in self?.previous() }
@@ -811,7 +844,8 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    private func updateNowPlaying() {
+    func updateNowPlaying() {
+        if let searching { return showSearching(searching) }
         guard let entry = current else { return }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: details?.name ?? entry.item.name,

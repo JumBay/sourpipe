@@ -20,17 +20,12 @@ struct SearchAndPlayIntent: AudioPlaybackIntent {
     var query: String
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        let model = AppModel.shared
         guard NetworkStatus.shared.isOnline else {
             throw IntentFailure("There is no network. Your downloads still play.")
         }
-        let videos = try await model.videos(for: query)
-        guard let first = videos.first else {
-            throw IntentFailure("SourPipe found nothing for that.")
-        }
-        model.player.playPlaylist(videos, mode: .background)
-        try await model.player.waitUntilPlaying()
-        return .result(dialog: "Playing \(first.name)")
+        // Answers at once: the search goes on in the app, which says how it ends.
+        AppModel.shared.player.searchAndPlay(query)
+        return .result(dialog: "Searching for \(query)")
     }
 }
 

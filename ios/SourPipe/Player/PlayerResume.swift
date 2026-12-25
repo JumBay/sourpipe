@@ -66,8 +66,10 @@ extension PlayerController {
                     wasPlaying = self.isPlaying || self.player.timeControlStatus != .paused
                     self.savePosition()
                 case .ended:
-                    if wasPlaying, options.contains(.shouldResume) { self.resumePlaying() }
+                    let isAsked = self.startedByVoice && (self.current != nil || self.searching != nil)
+                    if wasPlaying && options.contains(.shouldResume) || isAsked { self.resumePlaying() }
                     wasPlaying = false
+                    self.startedByVoice = false
                 default:
                     break
                 }

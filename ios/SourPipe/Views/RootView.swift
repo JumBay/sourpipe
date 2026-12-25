@@ -242,7 +242,18 @@ struct MiniPlayerBar: View {
     @Binding var showing: Bool
 
     var body: some View {
-        if let entry = player.current {
+        if let query = player.searching {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Searching “\(query)”…").font(.footnote.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                Button { player.cancelSearch() } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("Stop")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .background(.bar)
+        } else if let entry = player.current {
             HStack(spacing: 10) {
                 Thumbnail(url: entry.item.thumbnails.best(minWidth: 120))
                     .frame(width: 64, height: 36)
