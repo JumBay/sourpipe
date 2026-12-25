@@ -1,3 +1,4 @@
+import Intents
 import UIKit
 
 /// Full screen video is landscape, even with rotation lock on, except that a vertical video opened
@@ -60,5 +61,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         MainActor.assumeIsolated { Orientation.mask }
+    }
+
+    func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
+        intent is INPlayMediaIntent ? MainActor.assumeIsolated { SiriMedia.shared } : nil
     }
 }

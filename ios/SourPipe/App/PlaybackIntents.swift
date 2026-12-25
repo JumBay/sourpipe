@@ -15,27 +15,20 @@ struct SearchAndPlayIntent: AudioPlaybackIntent {
     static let description = IntentDescription(
         "Plays the first video found, as audio. The next ones follow, so skipping tries another.")
     static var parameterSummary: some ParameterSummary { Summary("Search and play \(\.$query)") }
-    private static let resultLimit = 10
 
     @Parameter(title: "Search text", requestValueDialog: "What do you want to listen to?")
     var query: String
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let model = AppModel.shared
-        let settings = model.store.library.settings
         guard NetworkStatus.shared.isOnline else {
             throw IntentFailure("There is no network. Your downloads still play.")
         }
-        // Not AppModel.start(): the list of services is only for the screen.
-        try? await Extractor.configure(language: settings.language, country: settings.country)
-        let found = try await Extractor.search(serviceId: settings.serviceId, query: query,
-                                               filter: nil).items
-        let videos = found.filter { $0.type == .stream && !$0.isLive && $0.isShort != true }
+        let videos = try await model.videos(for: query)
         guard let first = videos.first else {
             throw IntentFailure("SourPipe found nothing for that.")
         }
-        model.store.library.recordSearch(query)
-        model.player.playPlaylist(Array(videos.prefix(Self.resultLimit)), mode: .background)
+        model.player.playPlaylist(videos, mode: .background)
         try await model.player.waitUntilPlaying()
         return .result(dialog: "Playing \(first.name)")
     }
@@ -97,17 +90,32 @@ struct PlayDownloadsIntent: AudioPlaybackIntent {
     }
 }
 
-private extension PlayerController {
+extension PlayerController {
     /// iOS may suspend the app once an intent returns, unless it is heard by then. An intent has
-    /// thirty seconds.
-    func waitUntilPlaying() async throws {
-        for _ in 0..<80 {
+    /// thirty seconds, a request from Siri about ten.
+    func waitUntilPlaying(seconds: Int = 20) async throws {
+        for _ in 0..<seconds * 4 {
             if state == .ready, isPlaying { return }
-            if case .failed = state, !hasNext {
-                throw IntentFailure("SourPipe could not play this video.")
+            if case .failed = state {
+                guard hasNext else { throw IntentFailure("SourPipe could not play this video.") }
+                next()
             }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
+    }
+}
+
+extension AppModel {
+    /// What a voice search plays: the first video found, then the next ones, so that skipping tries
+    /// another. Does not wait for `start()`: the list of services is only for the screen.
+    func videos(for query: String) async throws -> [InfoItem] {
+        let settings = store.library.settings
+        try? await Extractor.configure(language: settings.language, country: settings.country)
+        let found = try await Extractor.search(serviceId: settings.serviceId, query: query,
+                                               filter: nil).items
+        let videos = found.filter { $0.type == .stream && !$0.isLive && $0.isShort != true }
+        if !videos.isEmpty { store.library.recordSearch(query) }
+        return Array(videos.prefix(10))
     }
 }
 

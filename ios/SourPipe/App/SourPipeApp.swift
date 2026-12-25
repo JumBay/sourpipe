@@ -23,7 +23,10 @@ struct SourPipeApp: App {
                 .environmentObject(player)
                 .environmentObject(downloads)
                 .environment(\.controllers, Controllers(player: player, downloads: downloads))
-                .task { await store.start() }
+                .task {
+                    await store.start()
+                    SiriMedia.shared.start()
+                }
                 .onAppear { FullScreenController.shared.start(player: player) }
         }
         .onChange(of: scenePhase) { phase in

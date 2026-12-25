@@ -23,6 +23,15 @@
 	<array>
 		<dict><key>INAlternativeAppName</key><string>Sour Pipe</string></dict>
 	</array>
+	<key>INIntentsSupported</key><array><string>INPlayMediaIntent</string></array>
+	<key>INSupportedMediaCategories</key>
+	<array>
+		<string>INMediaCategoryMusic</string>
+		<string>INMediaCategoryPodcasts</string>
+		<string>INMediaCategoryGeneral</string>
+	</array>
+	<key>NSSiriUsageDescription</key><string>So that you can ask Siri to play videos, playlists and downloads in SourPipe.</string>
+	<key>SourPipeSiri</key><string>$(SOURPIPE_SIRI)</string>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>

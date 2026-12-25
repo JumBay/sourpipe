@@ -29,9 +29,14 @@ dans `JumBay/sourpipe`. Le README décrit l'app ; ce fichier, ce qui est propre 
   essayées le 25/12/2026 par un banc jetable qui touchait les lignes de `CarPlayController`.
   Sans le droit : l'écran « Now Playing », et les actions Siri et Raccourcis
   (`App/PlaybackIntents.swift`), à lancer par une automatisation « CarPlay connects ».
+- **Siri** : deux voies. Les raccourcis de `App/PlaybackIntents.swift` (phrases fixes, traduites dans
+  `Resources/fr.lproj/AppShortcuts.strings`, une ligne par phrase), sans aucun droit. Et « mets … sur
+  SourPipe » (`App/SiriMedia.swift`, SiriKit), qui demande l'option Siri : activée le 25/12/2026 sur
+  l'App ID `app.sourpipe.jbm`, avec l'accord de JB ; `jb-iphone.sh` signe avec `ios/Siri.entitlements`
+  et passe `SOURPIPE_SIRI=YES`, sans quoi l'app ne demande rien à Siri. Le nouveau Siri d'iOS 27
+  (schéma `.audio.playAudio`) n'est pas disponible sur iPhone dans l'UE.
 - **TestFlight** : pas en place. Il faudrait que JB crée la fiche de l'app dans App Store Connect
-  (l'API refuse de créer une app), et un App ID explicite (`app.sourpipe.jbm` n'est couvert que par
-  le profil générique de l'équipe).
+  (l'API refuse de créer une app). L'App ID explicite existe depuis le 25/12/2026.
 - **Extracteur** : `ios/SourPipe/Resources/extractor.jsbundle` est construit depuis NewPipeExtractor
   (`extractor/`, `scripts/`). Un bundle reconstruit (PR hebdomadaire de l'amont) se relit avant
   d'être repris : c'est le seul code tiers précompilé de l'app.
