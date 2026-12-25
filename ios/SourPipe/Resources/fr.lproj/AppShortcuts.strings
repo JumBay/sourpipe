@@ -1,0 +1,10 @@
+"Search in ${applicationName}" = "Cherche dans ${applicationName}";
+"Search with ${applicationName}" = "Recherche avec ${applicationName}";
+"Listen to something in ${applicationName}" = "Écouter quelque chose sur ${applicationName}";
+"Play ${playlist} in ${applicationName}" = "Lis ${playlist} dans ${applicationName}";
+"Play the playlist ${playlist} in ${applicationName}" = "Lance la playlist ${playlist} sur ${applicationName}";
+"Play a playlist in ${applicationName}" = "Lance une playlist sur ${applicationName}";
+"Play my downloads in ${applicationName}" = "Lance mes téléchargements sur ${applicationName}";
+"Play ${applicationName} downloads" = "Lis les téléchargements de ${applicationName}";
+"Resume ${applicationName}" = "Reprends ${applicationName}";
+"Continue ${applicationName}" = "Continue ${applicationName}";

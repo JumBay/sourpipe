@@ -9,6 +9,38 @@ struct IntentFailure: Error, CustomLocalizedStringResourceConvertible {
     init(_ message: LocalizedStringResource) { localizedStringResource = message }
 }
 
+/// Siri asks what to look for: Apple allows no free text in the phrase itself.
+struct SearchAndPlayIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Search and play"
+    static let description = IntentDescription(
+        "Plays the first video found, as audio. The next ones follow, so skipping tries another.")
+    static var parameterSummary: some ParameterSummary { Summary("Search and play \(\.$query)") }
+    private static let resultLimit = 10
+
+    @Parameter(title: "Search text", requestValueDialog: "What do you want to listen to?")
+    var query: String
+
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        let model = AppModel.shared
+        let settings = model.store.library.settings
+        guard NetworkStatus.shared.isOnline else {
+            throw IntentFailure("There is no network. Your downloads still play.")
+        }
+        // Not AppModel.start(): the list of services is only for the screen.
+        try? await Extractor.configure(language: settings.language, country: settings.country)
+        let found = try await Extractor.search(serviceId: settings.serviceId, query: query,
+                                               filter: nil).items
+        let videos = found.filter { $0.type == .stream && !$0.isLive && $0.isShort != true }
+        guard let first = videos.first else {
+            throw IntentFailure("SourPipe found nothing for that.")
+        }
+        model.store.library.recordSearch(query)
+        model.player.playPlaylist(Array(videos.prefix(Self.resultLimit)), mode: .background)
+        try await model.player.waitUntilPlaying()
+        return .result(dialog: "Playing \(first.name)")
+    }
+}
+
 struct ResumePlaybackIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Resume playback"
     static let description = IntentDescription("Goes on with what SourPipe played last, as audio.")
@@ -19,6 +51,7 @@ struct ResumePlaybackIntent: AudioPlaybackIntent {
             throw IntentFailure("Nothing was played in SourPipe yet.")
         }
         if !player.isPlaying { player.resumePlaying() }
+        try await player.waitUntilPlaying()
         return .result()
     }
 }
@@ -40,6 +73,7 @@ struct PlayPlaylistIntent: AudioPlaybackIntent {
             throw IntentFailure("This playlist is empty.")
         }
         model.player.playPlaylist(items, shuffled: shuffled, mode: .background)
+        try await model.player.waitUntilPlaying()
         return .result()
     }
 }
@@ -58,7 +92,22 @@ struct PlayDownloadsIntent: AudioPlaybackIntent {
         let items = model.store.library.downloadedItems(offline: model.store.offline)
         guard !items.isEmpty else { throw IntentFailure("Nothing is downloaded in SourPipe yet.") }
         model.player.playPlaylist(items, shuffled: shuffled, mode: .background)
+        try await model.player.waitUntilPlaying()
         return .result()
+    }
+}
+
+private extension PlayerController {
+    /// iOS may suspend the app once an intent returns, unless it is heard by then. An intent has
+    /// thirty seconds.
+    func waitUntilPlaying() async throws {
+        for _ in 0..<80 {
+            if state == .ready, isPlaying { return }
+            if case .failed = state, !hasNext {
+                throw IntentFailure("SourPipe could not play this video.")
+            }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
     }
 }
 
@@ -93,18 +142,25 @@ struct PlaylistQuery: EntityStringQuery {
     @MainActor func suggestedEntities() async throws -> [PlaylistEntity] { all }
 }
 
+/// The French phrases are in fr.lproj/AppShortcuts.strings, one for each phrase here.
 struct SourPipeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: ResumePlaybackIntent(),
-                    phrases: ["Resume \(.applicationName)", "Continue \(.applicationName)"],
-                    shortTitle: "Resume", systemImageName: "play.fill")
+        AppShortcut(intent: SearchAndPlayIntent(),
+                    phrases: ["Search in \(.applicationName)",
+                              "Search with \(.applicationName)",
+                              "Listen to something in \(.applicationName)"],
+                    shortTitle: "Search and play", systemImageName: "magnifyingglass")
         AppShortcut(intent: PlayPlaylistIntent(),
                     phrases: ["Play \(\.$playlist) in \(.applicationName)",
-                              "Play \(\.$playlist) with \(.applicationName)"],
+                              "Play the playlist \(\.$playlist) in \(.applicationName)",
+                              "Play a playlist in \(.applicationName)"],
                     shortTitle: "Play a playlist", systemImageName: "music.note.list")
         AppShortcut(intent: PlayDownloadsIntent(),
                     phrases: ["Play my downloads in \(.applicationName)",
                               "Play \(.applicationName) downloads"],
                     shortTitle: "Play downloads", systemImageName: "arrow.down.circle")
+        AppShortcut(intent: ResumePlaybackIntent(),
+                    phrases: ["Resume \(.applicationName)", "Continue \(.applicationName)"],
+                    shortTitle: "Resume playback", systemImageName: "play.fill")
     }
 }

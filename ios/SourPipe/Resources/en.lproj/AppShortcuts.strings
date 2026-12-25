@@ -1,0 +1,10 @@
+"Search in ${applicationName}" = "Search in ${applicationName}";
+"Search with ${applicationName}" = "Search with ${applicationName}";
+"Listen to something in ${applicationName}" = "Listen to something in ${applicationName}";
+"Play ${playlist} in ${applicationName}" = "Play ${playlist} in ${applicationName}";
+"Play the playlist ${playlist} in ${applicationName}" = "Play the playlist ${playlist} in ${applicationName}";
+"Play a playlist in ${applicationName}" = "Play a playlist in ${applicationName}";
+"Play my downloads in ${applicationName}" = "Play my downloads in ${applicationName}";
+"Play ${applicationName} downloads" = "Play ${applicationName} downloads";
+"Resume ${applicationName}" = "Resume ${applicationName}";
+"Continue ${applicationName}" = "Continue ${applicationName}";

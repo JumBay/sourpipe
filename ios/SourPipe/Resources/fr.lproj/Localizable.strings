@@ -1,0 +1,15 @@
+/* Only what Siri and Shortcuts say: the app itself is in English. */
+"Search and play" = "Chercher et écouter";
+"Plays the first video found, as audio. The next ones follow, so skipping tries another." = "Lit la première vidéo trouvée, en audio. Les suivantes viennent après : passer à la suivante en essaie une autre.";
+"Search text" = "Recherche";
+"What do you want to listen to?" = "Que veux-tu écouter ?";
+"There is no network. Your downloads still play." = "Il n'y a pas de réseau. Tes téléchargements marchent toujours.";
+"SourPipe found nothing for that." = "SourPipe n'a rien trouvé.";
+"Playing %@" = "Voici %@";
+"SourPipe could not play this video." = "SourPipe n'a pas pu lire cette vidéo.";
+"Resume playback" = "Reprendre la lecture";
+"Nothing was played in SourPipe yet." = "Rien n'a encore été lu dans SourPipe.";
+"Play a playlist" = "Lire une playlist";
+"This playlist is empty." = "Cette playlist est vide.";
+"Play downloads" = "Lire les téléchargements";
+"Nothing is downloaded in SourPipe yet." = "Rien n'est encore téléchargé dans SourPipe.";

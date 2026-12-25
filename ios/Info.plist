@@ -19,6 +19,10 @@
 			<key>CFBundleURLSchemes</key><array><string>sourpipe</string></array>
 		</dict>
 	</array>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict><key>INAlternativeAppName</key><string>Sour Pipe</string></dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
