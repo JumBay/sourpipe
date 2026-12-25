@@ -139,7 +139,7 @@ final class FeedModel: ObservableObject {
 
 struct FeedView: View {
     @EnvironmentObject private var store: AppStore
-    @StateObject private var model = FeedModel()
+    @ObservedObject private var model = AppModel.shared.feed
     @State private var groupID: UUID?
 
     private var group: FeedGroup? {

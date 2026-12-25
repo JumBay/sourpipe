@@ -14,6 +14,14 @@ dans `JumBay/sourpipe`. Le README décrit l'app ; ce fichier, ce qui est propre 
 - **iPhone de JB** : `iris-mac lourd -- sh scripts/jb-iphone.sh` (Release, équipe QNZXB5C2K7,
   identifiant `app.sourpipe.jbm`, celui de l'app déjà installée : la mise à jour garde abonnements
   et historique). L'iPhone doit être branché ou joignable (`xcrun devicectl list devices`).
+- **CarPlay** : `ios/SourPipe/CarPlay/` (dessin) et `Core/CarScreens.swift` (contenu, testé). L'icône
+  dans la voiture exige le droit `com.apple.developer.carplay-audio`, accordé par Apple sur demande
+  (https://developer.apple.com/contact/carplay) et ajouté à un App ID explicite. Pas demandé à ce
+  jour : le build iPhone ne le réclame pas, sinon il ne se signerait plus ; une fois accordé, ajouter
+  `--carplay` à `jb-iphone.sh` (jamais essayé). Le simulateur, lui, le reçoit toujours
+  (`ios/CarPlay.entitlements`, signature `CODE_SIGN_IDENTITY=-` au lieu de `CODE_SIGNING_ALLOWED=NO`).
+  Sans le droit : l'écran « Now Playing », et les actions Siri et Raccourcis
+  (`App/PlaybackIntents.swift`), à lancer par une automatisation « CarPlay connects ».
 - **TestFlight** : pas en place. Il faudrait que JB crée la fiche de l'app dans App Store Connect
   (l'API refuse de créer une app), et un App ID explicite (`app.sourpipe.jbm` n'est couvert que par
   le profil générique de l'équipe).

@@ -99,6 +99,8 @@ final class PlayerController: ObservableObject {
     private var handledSegments = Set<String>()
     private var segmentTask: Task<Void, Never>?
     private var recentSkipTask: Task<Void, Never>?
+    let keeper = QueueKeeper()
+    private var interruptionObserver: NSObjectProtocol?
 
     var current: QueueEntry? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count }
@@ -110,6 +112,8 @@ final class PlayerController: ObservableObject {
         player.allowsExternalPlayback = true
         configureAudioSession()
         configureRemoteCommands()
+        keeper.watch(self)
+        interruptionObserver = observeInterruptions()
         rateObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let playing = player.timeControlStatus != .paused
             Task { @MainActor in
@@ -452,10 +456,18 @@ final class PlayerController: ObservableObject {
 
     // MARK: Transport
 
+    /// From the car, the lock screen or headphones too: with nothing loaded, the last queue.
+    func resumePlaying() {
+        guard current != nil else { return resumeSavedQueue() }
+        // A tunnel, perhaps: what failed is worth another try.
+        if case .failed = state { return loadCurrent() }
+        activateAudioSession()
+        player.play()
+    }
+
     func togglePlayPause() {
         if player.timeControlStatus == .paused {
-            activateAudioSession()
-            player.play()
+            resumePlaying()
         } else {
             player.pause()
             savePosition()
@@ -624,7 +636,7 @@ final class PlayerController: ObservableObject {
                 return .success
             }
         }
-        handle(center.playCommand) { [weak self] in self?.player.play() }
+        handle(center.playCommand) { [weak self] in self?.resumePlaying() }
         handle(center.pauseCommand) { [weak self] in self?.player.pause() }
         handle(center.togglePlayPauseCommand) { [weak self] in self?.togglePlayPause() }
         handle(center.nextTrackCommand) { [weak self] in self?.next() }

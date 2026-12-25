@@ -4,6 +4,8 @@
 # Identifiant app.sourpipe.jbm : celui de l'app déjà sur l'iPhone de JB (profil générique de
 # l'équipe), pour qu'elle soit mise à jour en gardant abonnements et historique.
 # À lancer par `iris-mac lourd -- sh scripts/jb-iphone.sh` ; `--no-install` pour le build seul.
+# `--carplay` demande le droit CarPlay audio : seulement quand Apple l'a accordé (voir AGENTS.md),
+# sinon la signature échoue. Sans l'option, l'app s'installe comme avant, sans icône dans la voiture.
 set -eu
 cd "$(dirname "$0")/.."
 CONFIG="${CONFIG:-Release}"
@@ -13,7 +15,14 @@ KEY_ID=4BTFU34L8S
 ISSUER_ID=d1117c33-35ec-4760-af37-d53c0d398378
 KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8"
 install=true
-[ "${1:-}" = "--no-install" ] && install=false
+ENTITLEMENTS=
+for option in "$@"; do
+  case "$option" in
+    --no-install) install=false ;;
+    --carplay) ENTITLEMENTS=CarPlay.entitlements ;;
+    *) echo "Option inconnue : $option" >&2; exit 2 ;;
+  esac
+done
 
 DEVICE=
 if [ "$install" = true ]; then
@@ -34,6 +43,7 @@ xcodebuild -project ios/SourPipe.xcodeproj -scheme SourPipe -configuration "$CON
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
   -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
   PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic \
+  CODE_SIGN_ENTITLEMENTS="$ENTITLEMENTS" \
   CURRENT_PROJECT_VERSION="$(git rev-list --count HEAD)" \
   SOURPIPE_BUILD_INFO="$COMMIT, $(date '+%Y-%m-%d %H:%M')" \
   build

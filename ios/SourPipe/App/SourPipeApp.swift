@@ -9,13 +9,11 @@ struct SourPipeApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        // Thumbnails load through the shared cache, which is tiny by default, so scrolling back
-        // fetched and decoded them again.
-        URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 256 << 20)
-        let store = AppStore()
-        _store = StateObject(wrappedValue: store)
-        _player = StateObject(wrappedValue: PlayerController(store: store))
-        _downloads = StateObject(wrappedValue: DownloadManager(store: store))
+        // Shared with the car's screen, which can open without this window.
+        let model = AppModel.shared
+        _store = StateObject(wrappedValue: model.store)
+        _player = StateObject(wrappedValue: model.player)
+        _downloads = StateObject(wrappedValue: model.downloads)
     }
 
     var body: some Scene {

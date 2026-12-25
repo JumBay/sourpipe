@@ -23,8 +23,21 @@ final class AppStore: ObservableObject {
         return dir.appendingPathComponent("library.json")
     }
 
+    /// The file is there but iOS keeps it locked: the iPhone restarted and was not unlocked since,
+    /// and the car or the lock screen launched the app. Nothing may be saved over it.
+    private var isLocked = false
+    private var unlockObserver: NSObjectProtocol?
+
     init() {
-        if let data = try? Data(contentsOf: Self.fileURL),
+        let data = try? Data(contentsOf: Self.fileURL)
+        if data == nil, FileManager.default.fileExists(atPath: Self.fileURL.path) {
+            isLocked = true
+            library = LibraryData()
+            unlockObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil,
+                queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.loadUnlocked() } }
+        } else if let data,
            let loaded = try? JSONDecoder().decode(LibraryData.self, from: data) {
             library = loaded
         } else {
@@ -39,6 +52,14 @@ final class AppStore: ObservableObject {
             if let region = Locale.current.regionCode { fresh.settings.country = region }
             library = fresh
         }
+    }
+
+    private func loadUnlocked() {
+        guard isLocked, let data = try? Data(contentsOf: Self.fileURL),
+              let loaded = try? JSONDecoder().decode(LibraryData.self, from: data) else { return }
+        library = loaded
+        saveTask?.cancel()
+        isLocked = false
     }
 
     func start() async {
@@ -62,6 +83,7 @@ final class AppStore: ObservableObject {
     }
 
     private func scheduleSave() {
+        guard !isLocked else { return }
         saveTask?.cancel()
         let snapshot = library
         saveTask = Task {
@@ -77,6 +99,7 @@ final class AppStore: ObservableObject {
 
     /// For when the app is about to be suspended and a delayed save might never run.
     func saveNow() {
+        guard !isLocked else { return }
         saveTask?.cancel()
         if let data = try? JSONEncoder().encode(library) {
             try? data.write(to: Self.fileURL, options: .atomic)
