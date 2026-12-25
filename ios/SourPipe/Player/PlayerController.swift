@@ -123,6 +123,11 @@ final class PlayerController: ObservableObject {
     private var nextIndex: Int? { PlaybackQueue.next(after: index, count: queue.count, where: canPlay) }
     private var previousIndex: Int? { PlaybackQueue.previous(before: index, where: canPlay) }
 
+    /// False for a video that is not saved here while there is no network.
+    func canPlay(_ item: InfoItem) -> Bool {
+        NetworkStatus.shared.isOnline || store.offline.record(for: item) != nil
+    }
+
     /// With no network, only what is saved here.
     private func canPlay(_ index: Int) -> Bool {
         NetworkStatus.shared.isOnline || record(for: queue[index]) != nil

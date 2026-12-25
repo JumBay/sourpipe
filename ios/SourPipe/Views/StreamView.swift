@@ -89,7 +89,8 @@ struct StreamView: View {
             guard !started else { return }
             started = true
             if isCurrent { return }
-            if autoplay {
+            // A page that cannot play must not stop what does.
+            if autoplay, player.canPlay(item) || player.current == nil {
                 play()
             } else {
                 await load()

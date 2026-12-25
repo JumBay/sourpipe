@@ -34,6 +34,11 @@ final class NetworkStatus: ObservableObject {
 final class OfflineTest: URLProtocol {
     static var isOn: Bool { UserDefaults.standard.bool(forKey: "testOffline") }
 
+    /// Sessions with a configuration of their own do not see registered protocols.
+    static func apply(to configuration: URLSessionConfiguration) {
+        if isOn { configuration.protocolClasses = [OfflineTest.self] }
+    }
+
     override class func canInit(with request: URLRequest) -> Bool { request.url?.isFileURL == false }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
