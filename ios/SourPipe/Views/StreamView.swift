@@ -11,6 +11,25 @@ struct StreamView: View {
     @State private var loaded: StreamDetails?
     @State private var error: String?
     @State private var started = false
+    @State private var sponsorship: Sponsorship?
+
+    private struct SponsorshipQuery: Hashable {
+        let video: SponsorChecks.Video
+        /// nil unless SponsorBlock is on.
+        let server: String?
+    }
+
+    /// Known from most addresses, so asked beside the details: the answer is mostly there first.
+    private var sponsorshipQuery: SponsorshipQuery? {
+        guard item.serviceId == 0, !isDownload,
+              let id = YouTubeChannelAPI.videoID(in: item.url) ?? details?.id else { return nil }
+        let settings = store.library.settings
+        return SponsorshipQuery(
+            video: SponsorChecks.Video(id: id, uploadedAt: item.uploadDate.map {
+                Date(timeIntervalSince1970: $0 / 1000)
+            }),
+            server: settings.sponsorBlockEnabled ? settings.sponsorBlock.server : nil)
+    }
 
     private var isCurrent: Bool { player.isCurrent(url: item.url) }
     /// A downloaded file plays offline, so the page shows what was saved and fetches nothing.
@@ -35,7 +54,7 @@ struct StreamView: View {
                 if isDownload, let entry = player.current {
                     DownloadedDetailsSection(item: entry.item)
                 } else if let details {
-                    StreamDetailsSection(details: details)
+                    StreamDetailsSection(details: details, sponsorship: sponsorship)
                 } else if let error, !isCurrent {
                     StatusView(title: "Could not load this stream", message: error) {
                         Task { await load() }
@@ -74,10 +93,22 @@ struct StreamView: View {
                 await load()
             }
         }
+        .task(id: sponsorshipQuery) { await loadSponsorship() }
         // Coming back to a page after another stream took over: show its details, not a spinner.
         .task(id: isCurrent) {
             if !isCurrent, loaded == nil, started { await load() }
         }
+    }
+
+    private func loadSponsorship() async {
+        guard let query = sponsorshipQuery else { return sponsorship = nil }
+        async let isDeclared = CommunityServices.declaresPaidPromotion(videoID: query.video.id)
+        var isReported = false
+        if let server = query.server {
+            isReported = await SponsorChecks.shared.isReported(query.video, server: server)
+        }
+        let found = Sponsorship(isDeclared: await isDeclared, isReported: isReported)
+        if !Task.isCancelled { sponsorship = found }
     }
 
     /// The page shows the video itself, which can then go full screen.
@@ -177,6 +208,7 @@ struct StreamView: View {
 
 struct StreamDetailsSection: View {
     let details: StreamDetails
+    let sponsorship: Sponsorship?
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var player: PlayerController
     @Environment(\.controllers) private var controllers
@@ -193,16 +225,14 @@ struct StreamDetailsSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(details.name).font(.headline)
             if let views = Format.views(details.viewCount) {
-                HStack(spacing: 12) {
-                    Text(views)
-                    if !details.isLive {
-                        ReachLabel(views: details.viewCount,
-                                   subscribers: details.uploaderSubscriberCount)
-                    }
-                }
-                .font(.title3.weight(.semibold))
+                ViewsLine(text: views, views: details.isLive ? nil : details.viewCount,
+                          subscribers: details.uploaderSubscriberCount)
+                    .font(.subheadline)
             }
             Text(statistics).font(.caption).foregroundColor(.secondary)
+            if let sponsorship {
+                SponsorNote(title: "Sponsored", source: sponsorship.source).padding(.top, 4)
+            }
         }
         // On a row that really renders: a List never shows an EmptyView, whose task would not run.
         .task(id: "\(details.url)/\(store.library.settings.dislikesEnabled)") {
@@ -364,6 +394,7 @@ struct StreamDetailsSection: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
             }
+            .labelStyle(TightLabelStyle())
             .buttonStyle(.bordered)
             .font(.footnote)
         }
@@ -380,8 +411,7 @@ struct StreamDetailsSection: View {
                         .clipShape(Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text(details.uploaderName ?? "").font(.subheadline.weight(.medium))
-                        SubscriberCount(count: details.uploaderSubscriberCount,
-                                        font: .title3.weight(.bold), unitFont: .caption)
+                        SubscriberCount(count: details.uploaderSubscriberCount).font(.footnote)
                     }
                 }
             }

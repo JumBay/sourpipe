@@ -360,7 +360,7 @@ final class CoreTests: XCTestCase {
     #endif
 
     func testHtmlIsStripped() {
-        XCTAssertEqual(HTMLText.plain("a<br>b &amp; <a href=\"x\">c</a>", isHTML: true), "a\nb & c")
+        XCTAssertEqual(HTMLText.plain("a<br>b&apos;s &amp; <a href=\"x\">c</a>", isHTML: true), "a\nb's & c")
         XCTAssertEqual(HTMLText.plain("a<b", isHTML: false), "a<b")
     }
 
@@ -684,8 +684,6 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Format.subscribers(item.subscriberCount), "1.3M subscribers")
         XCTAssertEqual(Format.subscribers(1), "1 subscriber")
         XCTAssertNil(Format.subscribers(-1), "hidden")
-        XCTAssertEqual(Format.subscriberParts(1_250_000)?.count, "1.3M")
-        XCTAssertEqual(Format.subscriberParts(1)?.unit, "subscriber")
     }
 
     func testReachComparesViewsWithSubscribers() {
@@ -742,12 +740,48 @@ final class CoreTests: XCTestCase {
     func testChannelRequestsAskForWellFormedFields() throws {
         let requests = [YouTubeChannelAPI.aboutRequest(channelID: "UCX6OQ3DkcsbYNE6H8uQQuVA"),
                         YouTubeChannelAPI.uploadsRequest(channelID: "UCX6OQ3DkcsbYNE6H8uQQuVA",
-                                                         kind: .shorts)]
+                                                         kind: .shorts),
+                        YouTubePaidPromotionAPI.request(videoID: "dQw4w9WgXcQ")]
         for request in requests {
             // YouTube refuses the whole request over one unbalanced parenthesis.
             let query = try XCTUnwrap(request?.url?.query)
             XCTAssertEqual(query.filter { $0 == "(" }.count, query.filter { $0 == ")" }.count, query)
         }
+    }
+
+    func testAverageViewsCountEveryUpload() {
+        var about = ChannelAbout()
+        XCTAssertNil(about.averageViews(uploads: ChannelUploads(videos: 1, shorts: 0, streams: 0)))
+        about.viewCount = 500_000
+        XCTAssertNil(about.averageViews(uploads: nil), "no count of uploads")
+        XCTAssertEqual(about.averageViews(
+            uploads: ChannelUploads(videos: 45, shorts: 15, streams: 2)), 8065)
+        XCTAssertNil(about.averageViews(uploads: ChannelUploads(videos: 0, shorts: 0, streams: 0)))
+        about.videoCount = 100
+        XCTAssertEqual(about.averageViews(uploads: nil), 5000, "no split, but the total is known")
+    }
+
+    func testPaidPromotionNotice() throws {
+        func isDeclared(_ options: String) throws -> Bool {
+            try YouTubePaidPromotionAPI.isDeclared(in: Data("""
+                {"playerOverlayLayerRenderers":[{"playerOverlayLayerRenderer":
+                {"featurePlayerOverlayRenderers":[{"featurePlayerOverlayRenderer":{"content":
+                {"elementRenderer":{\(options)}}}}]}}]}
+                """.utf8))
+        }
+        XCTAssertTrue(try isDeclared("""
+            "compatibilityOptions":{"paidContentOverlayElementRendererOptions":{"durationMs":"10000"}}
+            """))
+        XCTAssertFalse(try isDeclared(""))
+        XCTAssertFalse(try YouTubePaidPromotionAPI.isDeclared(in: Data("{}".utf8)))
+    }
+
+    func testSponsorshipNeedsAPositiveSource() {
+        XCTAssertNil(Sponsorship(isDeclared: false, isReported: false))
+        XCTAssertEqual(Sponsorship(isDeclared: true, isReported: false)?.source,
+                       "Paid promotion declared on YouTube")
+        XCTAssertEqual(Sponsorship(isDeclared: false, isReported: true)?.source,
+                       "Reported by SponsorBlock users")
     }
 
     func testAboutPanel() throws {

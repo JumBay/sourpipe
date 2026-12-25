@@ -34,7 +34,18 @@ public struct ChannelUploads: Equatable {
 
     /// The playlists only reach back over a channel's last 20,000 uploads, so past that their
     /// counts are too low.
-    public var isComplete: Bool { videos + shorts + streams < 19_900 }
+    public var isComplete: Bool { total < 19_900 }
+
+    public var total: Int64 { videos + shorts + streams }
+}
+
+extension ChannelAbout {
+    /// The mean views of an upload, not the median: YouTube only gives the total. That total counts
+    /// Shorts and past lives too, so it is divided by all the uploads. nil when a number is missing.
+    public func averageViews(uploads: ChannelUploads?) -> Int64? {
+        guard let viewCount, let count = uploads?.total ?? videoCount, count > 0 else { return nil }
+        return Int64((Double(viewCount) / Double(count)).rounded())
+    }
 }
 
 /// The two requests behind `ChannelAbout` and `ChannelUploads`. NewPipeExtractor reads neither, and
@@ -44,8 +55,6 @@ public enum YouTubeChannelAPI {
     public enum UploadKind: String, CaseIterable {
         case videos = "UULF", shorts = "UUSH", streams = "UULV"
     }
-
-    private static let endpoint = "https://www.youtube.com/youtubei/v1/browse"
 
     /// The "UC…" ID in a channel's address. Handles (`/@name`) do not hold it.
     public static func channelID(in url: String) -> String? {
@@ -80,19 +89,9 @@ public enum YouTubeChannelAPI {
     }
 
     private static func request(_ body: [String: Any], fields: String) -> URLRequest? {
-        var components = URLComponents(string: endpoint)
-        components?.queryItems = [URLQueryItem(name: "prettyPrint", value: "false"),
-                                  URLQueryItem(name: "fields", value: fields)]
-        guard let url = components?.url else { return nil }
-        var body = body
-        // Always in English, whatever the app's language: the answers are text to read.
-        body["context"] = ["client": ["clientName": "WEB", "clientVersion": "2.20261120.01.00",
-                                      "hl": "en", "gl": "US"]]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        return request
+        YouTubeInnertube.request("browse", body,
+                                 client: ["clientName": "WEB", "clientVersion": "2.20261120.01.00"],
+                                 fields: fields)
     }
 
     /// The token that opens the About panel, which YouTube puts in the channel page: a protobuf

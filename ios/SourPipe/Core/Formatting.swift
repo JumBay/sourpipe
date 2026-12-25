@@ -33,13 +33,9 @@ public enum Format {
     }
 
     public static func subscribers(_ value: Int64?) -> String? {
-        subscriberParts(value).map { $0.count + " " + $0.unit }
+        compact(value).map { $0 + (value == 1 ? " subscriber" : " subscribers") }
     }
 
-    /// The count and its unit apart, for views that show the unit smaller.
-    public static func subscriberParts(_ value: Int64?) -> (count: String, unit: String)? {
-        compact(value).map { ($0, value == 1 ? "subscriber" : "subscribers") }
-    }
 
     /// A video's views against its channel's subscribers: 250K views for 100K subscribers is "2.5×".
     /// Above 1× the video went beyond the channel's own audience. nil when either is unknown,

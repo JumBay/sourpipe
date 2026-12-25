@@ -18,9 +18,14 @@ struct Thumbnail: View {
 
 struct ItemRow: View {
     let item: InfoItem
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        // Beside the picture, the largest text sizes would leave room for a word a line.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
             artwork
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
@@ -82,34 +87,25 @@ struct KeyCount: View {
 
     var body: some View {
         if item.type == .stream, let views = Format.views(item.viewCount) {
-            HStack(spacing: 8) {
-                Text(views)
-                // A live stream's count is who watches now, not views.
-                if !item.isLive {
-                    // Only counts already known: a row never makes a request for one.
-                    ReachLabel(views: item.viewCount,
-                               subscribers: pageSubscriberCount
-                                   ?? store.library.subscriberCount(ofChannel: item.uploaderUrl))
-                }
-            }
-            .font(.footnote.weight(.semibold))
+            // A live stream's count is who watches now, not views. The subscribers are only counts
+            // already known: a row never makes a request for one.
+            ViewsLine(text: views, views: item.isLive ? nil : item.viewCount,
+                      subscribers: pageSubscriberCount
+                          ?? store.library.subscriberCount(ofChannel: item.uploaderUrl))
+                .font(.footnote)
         } else if item.type == .channel {
-            SubscriberCount(count: item.subscriberCount)
+            SubscriberCount(count: item.subscriberCount).font(.footnote)
         }
     }
 }
 
-/// "1.3M subscribers", the number large and the word small. Empty when the count is unknown.
+/// "1.3M subscribers", quieter than the channel's name above it. Empty when the count is unknown.
 struct SubscriberCount: View {
     let count: Int64?
-    var font = Font.subheadline.weight(.bold)
-    var unitFont = Font.caption2
 
     var body: some View {
-        if let parts = Format.subscriberParts(count) {
-            (Text(parts.count).font(font)
-                + Text(" " + parts.unit).font(unitFont).foregroundColor(.secondary))
-                .accessibilityLabel(parts.count + " " + parts.unit)
+        if let text = Format.subscribers(count) {
+            Text(text).foregroundColor(.secondary)
         }
     }
 }
@@ -187,25 +183,67 @@ struct ExpandableText: View {
     }
 }
 
-/// A video's views as a multiple of its channel's subscribers, in a badge that names the two,
-/// coloured when the video reached more people than the channel has. Empty when either number is
-/// missing.
-struct ReachLabel: View {
+/// "12K views · 2.6× subs": a video's views, then the same as a multiple of its channel's
+/// subscribers when both are known. On two lines where one is too narrow, never cut.
+struct ViewsLine: View {
+    let text: String
     let views: Int64?
     let subscribers: Int64?
 
     var body: some View {
         if let reach = Format.reach(views: views, subscribers: subscribers) {
-            let isBeyond = (Format.reachRatio(views: views, subscribers: subscribers) ?? 0) >= 1
-            (Text(reach) + Text(" views/subs").font(.caption2.weight(.regular)))
-                .foregroundColor(isBeyond ? .accentColor : .secondary)
-                .lineLimit(1)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1)
-                .background((isBeyond ? Color.accentColor : .secondary).opacity(0.15),
-                            in: Capsule())
-                .accessibilityLabel("Views are \(reach) the channel's subscribers")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    count
+                    Text(" · ").foregroundColor(.secondary)
+                    multiple(reach)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    count
+                    multiple(reach)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text + ", " + reach.replacingOccurrences(of: "×", with: " times")
+                + " the channel's subscribers")
+        } else {
+            count
         }
+    }
+
+    private var count: some View { Text(text).fontWeight(.semibold) }
+
+    private func multiple(_ reach: String) -> some View {
+        Text(reach + " subs").foregroundColor(.secondary)
+    }
+}
+
+/// The icon close to its text: inside a list, the usual style lines icons up in a wide column, even
+/// in a button.
+struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
+    }
+}
+
+/// What is known of sponsors, with its source underneath: on a video, or over a channel's latest.
+struct SponsorNote: View {
+    let title: String
+    let source: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "megaphone").foregroundColor(.secondary).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.medium)
+                Text(source).font(.caption).foregroundColor(.secondary)
+            }
+        }
+        .font(.footnote)
+        .accessibilityElement(children: .combine)
     }
 }
 

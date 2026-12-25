@@ -104,7 +104,7 @@ public enum HTMLText {
             .replacingOccurrences(of: "</p>", with: "\n\n")
         out = out.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         for (entity, character) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""),
-                                    ("&#39;", "'"), ("&nbsp;", " "), ("&amp;", "&")] {
+                                    ("&#39;", "'"), ("&apos;", "'"), ("&nbsp;", " "), ("&amp;", "&")] {
             out = out.replacingOccurrences(of: entity, with: character)
         }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)

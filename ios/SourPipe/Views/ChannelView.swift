@@ -92,40 +92,45 @@ struct ChannelView: View {
     }
 
     private func header(_ channel: ChannelDetails) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
                 Thumbnail(url: channel.avatars.best(minWidth: 120))
                     .frame(width: 64, height: 64)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(channel.name).font(.headline)
-                    SubscriberCount(count: channel.subscriberCount,
-                                    font: .title2.weight(.bold), unitFont: .caption)
+                    SubscriberCount(count: channel.subscriberCount).font(.subheadline)
+                    if hasNumbers {
+                        // Holds its line while it loads, so that the list does not jump.
+                        Text(origin.isEmpty ? " " : origin).font(.caption).foregroundColor(.secondary)
+                    }
                 }
             }
-            if about != nil || uploads != nil || isLoadingAbout {
-                ChannelAboutView(about: about, uploads: uploads, isLoading: isLoadingAbout)
+            if hasNumbers {
+                ChannelFigures(about: about, uploads: uploads, isLoading: isLoadingAbout)
             }
             sponsorCount
             if let description = channel.description, !description.isEmpty {
                 ExpandableText(text: description, rowID: "header").foregroundColor(.secondary)
             }
+            if let links = about?.links, !links.isEmpty { ChannelLinks(links: links) }
         }
+        .padding(.vertical, 4)
+    }
+
+    private var hasNumbers: Bool { about != nil || uploads != nil || isLoadingAbout }
+
+    private var origin: String {
+        [about?.joined.map { "Created " + $0 }, about?.country]
+            .compactMap { $0 }.joined(separator: " • ")
     }
 
     @ViewBuilder private var sponsorCount: some View {
         if sponsorQuery != nil, let sponsors {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(sponsors.title).font(.subheadline.weight(.semibold))
-                Text(sponsors.note).font(.caption).foregroundColor(.secondary)
-            }
-            .accessibilityElement(children: .combine)
+            SponsorNote(title: sponsors.title, source: sponsors.note)
         } else if isCountingSponsors {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Looking for sponsored videos…").font(.subheadline)
-                Text(" ").font(.caption)
-            }
-            .foregroundColor(.secondary)
+            SponsorNote(title: "Looking for sponsored videos…", source: " ")
+                .foregroundColor(.secondary)
         }
     }
 
@@ -184,15 +189,17 @@ struct ChannelView: View {
     }
 }
 
-/// The channel in numbers, then when and where it started and its links.
-private struct ChannelAboutView: View {
+/// The channel in numbers, all of the same weight, in columns that wrap when the text is large.
+private struct ChannelFigures: View {
     let about: ChannelAbout?
     let uploads: ChannelUploads?
     let isLoading: Bool
+    @ScaledMetric(relativeTo: .caption) private var columnWidth: CGFloat = 64
 
     private struct Figure: Identifiable {
         let title: String
         let value: String
+        var spokenTitle: String?
         var id: String { title }
     }
 
@@ -200,6 +207,11 @@ private struct ChannelAboutView: View {
         var figures: [Figure] = []
         if let views = Format.compact(about?.viewCount) {
             figures.append(Figure(title: "Total views", value: views))
+        }
+        // Not before the split has come or failed: the number would change under the eyes.
+        if !isLoading, let average = Format.compact(about?.averageViews(uploads: uploads)) {
+            figures.append(Figure(title: "Avg. views", value: average,
+                                  spokenTitle: "views on average per upload"))
         }
         if let uploads {
             figures.append(Figure(title: "Videos", value: Format.exact(uploads.videos)))
@@ -214,39 +226,40 @@ private struct ChannelAboutView: View {
         return figures
     }
 
-    private var origin: String {
-        var parts: [String] = []
-        if let joined = about?.joined { parts.append("Created " + joined) }
-        if let country = about?.country { parts.append(country) }
-        return parts.joined(separator: " • ")
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: 8,
+                                     alignment: .topLeading)],
+                  alignment: .leading, spacing: 12) {
+            // Holds the place of the numbers while they load.
+            ForEach(figures.isEmpty ? [Figure(title: " ", value: " ")] : figures) { figure in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(figure.value).font(.subheadline.weight(.semibold).monospacedDigit())
+                    Text(figure.title).font(.caption).foregroundColor(.secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(figure.value + " " + (figure.spokenTitle ?? figure.title))
+                .accessibilityHidden(figures.isEmpty)
+            }
+        }
     }
+}
+
+private struct ChannelLinks: View {
+    let links: [ChannelAbout.Link]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 20) {
-                ForEach(figures) { figure in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(figure.value).font(.headline.monospacedDigit())
-                        Text(figure.title).font(.caption).foregroundColor(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(links, id: \.self) { link in
+                    Link(destination: link.url) { Label(link.title, systemImage: "link") }
+                        .accessibilityHint(link.text)
                 }
             }
-            // Holds the place of the numbers while they load, so that the list does not jump.
-            .frame(minHeight: 40, alignment: .topLeading)
-            Text(origin.isEmpty ? " " : origin).font(.caption).foregroundColor(.secondary)
-            if let links = about?.links, !links.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(links, id: \.self) { link in
-                            Link(destination: link.url) { Label(link.title, systemImage: "link") }
-                                .accessibilityHint(link.text)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .font(.footnote)
-                }
-            }
+            .labelStyle(TightLabelStyle())
+            .buttonStyle(.bordered)
+            .font(.footnote)
         }
     }
 }

@@ -40,6 +40,19 @@ enum CommunityServices {
         }
     }
 
+    /// Whether YouTube shows its "Includes paid promotion" notice on the video.
+    static func declaresPaidPromotion(videoID: String) async -> Bool {
+        guard let request = YouTubePaidPromotionAPI.request(videoID: videoID) else { return false }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return false }
+            return try YouTubePaidPromotionAPI.isDeclared(in: data)
+        } catch {
+            NSLog("[sponsorship] %@", error.localizedDescription)
+            return false
+        }
+    }
+
     static func dislikes(videoID: String, server: String) async -> DislikeCounts? {
         guard let url = ReturnYouTubeDislikeAPI.url(videoID: videoID, server: server) else { return nil }
         do {
@@ -100,6 +113,11 @@ actor SponsorChecks {
         }
         let statuses = videos.compactMap { checks[$0.id]?.status }
         return statuses.count == videos.count ? SponsorTally(statuses) : nil
+    }
+
+    /// What SponsorBlock says of one video, from the same saved answers.
+    func isReported(_ video: Video, server: String) async -> Bool {
+        await tally(of: [video], server: server)?.sponsored == 1
     }
 
     private func save() {
