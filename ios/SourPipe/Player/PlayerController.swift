@@ -29,8 +29,14 @@ final class PlayerController: ObservableObject {
     struct QueueEntry: Identifiable, Equatable {
         let id = UUID()
         let item: InfoItem
-        /// Set for downloaded files, which need no extraction.
-        var localFile: URL?
+        /// The download to play, chosen by the user. Without one, the entry still plays from a
+        /// download of the same video when there is one.
+        var record: DownloadRecord?
+        /// Part of a list: its sound saved on this device is enough, even online. A single video
+        /// opened to be watched is streamed when only its sound was saved.
+        var isFromList = false
+        /// The user wants what the saved file does not have, or the file does not play.
+        var isStreamed = false
 
         static func == (a: QueueEntry, b: QueueEntry) -> Bool { a.id == b.id }
     }
@@ -76,7 +82,14 @@ final class PlayerController: ObservableObject {
         if isInPopup { popupCloseRequested = true }
     }
 
-    var isPlayingDownload: Bool { current?.localFile != nil }
+    /// The download being played; nil while streaming.
+    @Published private(set) var playingRecord: DownloadRecord?
+    var isPlayingDownload: Bool { playingRecord != nil }
+
+    /// The entries after the current one are in random order.
+    @Published private(set) var isShuffled = false
+    /// The entries' own order, to come back to.
+    private var order: [UUID] = []
 
     let player = AVPlayer()
     var isInPictureInPicture = false {
@@ -99,14 +112,38 @@ final class PlayerController: ObservableObject {
     private var handledSegments = Set<String>()
     private var segmentTask: Task<Void, Never>?
     private var recentSkipTask: Task<Void, Never>?
+    /// The mode asked for; an entry of which only the sound is saved plays as audio in any mode.
+    private var wantsAudioOnly = false
+    /// Keeps the app awake between two videos with the screen locked, when nothing sounds yet.
+    private var loadingGrant = UIBackgroundTaskIdentifier.invalid
 
     var current: QueueEntry? { queue.indices.contains(index) ? queue[index] : nil }
-    var hasNext: Bool { index + 1 < queue.count }
-    var hasPrevious: Bool { index > 0 }
+    var hasNext: Bool { nextIndex != nil }
+    var hasPrevious: Bool { previousIndex != nil }
+    private var nextIndex: Int? { PlaybackQueue.next(after: index, count: queue.count, where: canPlay) }
+    private var previousIndex: Int? { PlaybackQueue.previous(before: index, where: canPlay) }
+
+    /// With no network, only what is saved here.
+    private func canPlay(_ index: Int) -> Bool {
+        NetworkStatus.shared.isOnline || record(for: queue[index]) != nil
+    }
+
+    private func record(for entry: QueueEntry) -> DownloadRecord? {
+        guard !entry.isStreamed || !NetworkStatus.shared.isOnline else { return nil }
+        if let record = entry.record, store.offline.has(record) { return record }
+        guard let record = store.offline.record(for: entry.item,
+                                                prefer: wantsAudioOnly ? .audio : .video) else {
+            return nil
+        }
+        let isEnough = wantsAudioOnly || !record.isAudio || entry.isFromList
+            || !NetworkStatus.shared.isOnline
+        return isEnough ? record : nil
+    }
 
     init(store: AppStore) {
         self.store = store
         isAudioOnly = store.library.settings.audioOnly
+        wantsAudioOnly = isAudioOnly
         player.allowsExternalPlayback = true
         configureAudioSession()
         configureRemoteCommands()
@@ -129,42 +166,70 @@ final class PlayerController: ObservableObject {
     // MARK: Queue
 
     func play(_ item: InfoItem, mode: PlayMode = .normal) {
-        play([item], startingAt: 0, mode: mode)
+        play([QueueEntry(item: item)], mode: mode)
     }
 
-    func play(_ items: [InfoItem], startingAt start: Int, mode: PlayMode = .normal) {
-        let entries = items.filter { $0.type == .stream }.map { QueueEntry(item: $0) }
+    /// Plays a list from `start`, or shuffled from a random video. What is saved on this device
+    /// plays from there, even online; with no network, the rest is skipped.
+    func playPlaylist(_ items: [InfoItem], startingAt start: Int = 0, shuffled: Bool = false,
+                      mode: PlayMode = .normal) {
+        let first = items.indices.contains(start) ? items[start] : nil
+        let entries = items.filter { $0.type == .stream }.map { QueueEntry(item: $0, isFromList: true) }
+        play(entries, startingAt: entries.firstIndex { $0.item == first } ?? 0, shuffled: shuffled,
+             mode: mode)
+    }
+
+    /// Plays downloads one after the other, each from the file it names.
+    func playDownloads(_ records: [DownloadRecord], startingAt start: Int = 0, shuffled: Bool = false) {
+        play(records.map { QueueEntry(item: $0.item, record: $0, isFromList: true) },
+             startingAt: start, shuffled: shuffled)
+    }
+
+    private func play(_ entries: [QueueEntry], startingAt start: Int = 0, shuffled: Bool = false,
+                      mode: PlayMode = .normal) {
         guard !entries.isEmpty else { return }
         switch mode {
-        case .normal: isAudioOnly = store.library.settings.audioOnly
-        case .background: isAudioOnly = true
-        case .popup: isAudioOnly = false
+        case .normal: wantsAudioOnly = store.library.settings.audioOnly
+        case .background: wantsAudioOnly = true
+        case .popup: wantsAudioOnly = false
         }
-        setQueue(entries, start: start)
+        savePosition()
+        order = entries.map(\.id)
+        isShuffled = shuffled
+        queue = shuffled ? entries.shuffled() : entries
+        index = shuffled ? 0 : min(max(start, 0), entries.count - 1)
+        loadCurrent(isChosen: entries.count == 1)
         popupRequested = mode == .popup
     }
 
-    func playDownload(_ record: DownloadRecord) {
-        let file = AppStore.documents.appendingPathComponent(record.fileName)
-        // An audio file gets the artwork and the app's own controls.
-        isAudioOnly = record.isAudio
-        setQueue([QueueEntry(item: record.item, localFile: file)], start: 0)
+    /// Shuffles what comes after the current entry, or puts the queue back in its own order.
+    func setShuffled(_ shuffled: Bool) {
+        guard shuffled != isShuffled, let current else { return }
+        isShuffled = shuffled
+        if shuffled {
+            queue = PlaybackQueue.shuffled(queue, keeping: index)
+        } else {
+            let places = Dictionary(order.enumerated().map { ($1, $0) }) { first, _ in first }
+            queue.sort { places[$0.id] ?? .max < places[$1.id] ?? .max }
+        }
+        index = queue.firstIndex(of: current) ?? 0
     }
 
     func enqueue(_ item: InfoItem) {
         if queue.isEmpty {
             play(item)
         } else {
-            queue.append(QueueEntry(item: item))
+            let entry = QueueEntry(item: item, isFromList: true)
+            queue.append(entry)
+            order.append(entry.id)
         }
     }
 
     func enqueueNext(_ item: InfoItem) {
-        if queue.isEmpty {
-            play(item)
-        } else {
-            queue.insert(QueueEntry(item: item), at: index + 1)
-        }
+        guard let current else { return play(item) }
+        let entry = QueueEntry(item: item, isFromList: true)
+        queue.insert(entry, at: index + 1)
+        order.insert(entry.id, at: (order.firstIndex(of: current.id) ?? order.count - 1) + 1)
     }
 
     func removeFromQueue(at offsets: IndexSet) {
@@ -186,24 +251,29 @@ final class PlayerController: ObservableObject {
         guard let target = queue.firstIndex(of: entry) else { return }
         savePosition()
         index = target
-        loadCurrent()
+        loadCurrent(isChosen: true)
     }
 
     func next() {
-        guard hasNext else { return }
+        guard let nextIndex else { return }
         savePosition()
-        index += 1
+        index = nextIndex
         loadCurrent()
     }
 
     func previous() {
-        if position > 5 || !hasPrevious {
-            seek(to: 0)
-        } else {
+        if position <= 5, let previousIndex {
             savePosition()
-            index -= 1
+            index = previousIndex
             loadCurrent()
+        } else {
+            seek(to: 0)
         }
+    }
+
+    /// Loads the current entry again after a failure.
+    func reload() {
+        loadCurrent(isChosen: true)
     }
 
     func stop() {
@@ -212,22 +282,18 @@ final class PlayerController: ObservableObject {
         player.replaceCurrentItem(with: nil)
         clearItemObservers()
         queue = []
+        order = []
+        isShuffled = false
         index = 0
         details = nil
+        playingRecord = nil
+        endLoadingGrant()
         state = .idle
         position = 0
         duration = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         artwork = nil
         clearSegments()
-    }
-
-    private func setQueue(_ entries: [QueueEntry], start: Int) {
-        guard !entries.isEmpty else { return }
-        savePosition()
-        queue = entries
-        index = min(max(start, 0), entries.count - 1)
-        loadCurrent()
     }
 
     // MARK: Loading
@@ -238,9 +304,21 @@ final class PlayerController: ObservableObject {
     }
 
     func setAudioOnly(_ audioOnly: Bool) {
+        wantsAudioOnly = audioOnly
         guard audioOnly != isAudioOnly else { return }
+        if let playingRecord {
+            if audioOnly || !playingRecord.isAudio {
+                isAudioOnly = audioOnly
+            } else if NetworkStatus.shared.isOnline {
+                // The saved file has no picture: stream it from here.
+                savePosition()
+                queue[index].isStreamed = true
+                loadCurrent(isChosen: true, resumeAt: position)
+            }
+            return
+        }
         isAudioOnly = audioOnly
-        guard let details, current?.localFile == nil else { return }
+        guard let details else { return }
         let resume = position
         sources = PlaybackPlanner.sources(for: details, preferences: preferences())
         sourceIndex = 0
@@ -251,7 +329,7 @@ final class PlayerController: ObservableObject {
         var settings = store.library.settings
         settings.maxHeight = height
         store.library.settings = settings
-        guard let details, current?.localFile == nil else { return }
+        guard let details, !isPlayingDownload else { return }
         applyQualityLimit()
         // An HLS item changes quality live; file sources need another URL.
         if case .hls = currentSource { return }
@@ -269,8 +347,17 @@ final class PlayerController: ObservableObject {
         PlaybackPreferences(audioOnly: isAudioOnly, maxHeight: store.library.settings.maxHeight)
     }
 
-    private func loadCurrent() {
+    /// `isChosen`: the user picked this very video, so a failure shows instead of moving on.
+    private func loadCurrent(isChosen: Bool = false, resumeAt: Double? = nil) {
         guard let entry = current else { return }
+        let record = record(for: entry)
+        if record == nil, !NetworkStatus.shared.isOnline, !isChosen, let nextIndex {
+            index = nextIndex
+            return loadCurrent()
+        }
+        beginLoadingGrant()
+        playingRecord = record
+        isAudioOnly = wantsAudioOnly || record?.isAudio == true
         loadTask?.cancel()
         player.replaceCurrentItem(with: nil)
         clearItemObservers()
@@ -285,12 +372,18 @@ final class PlayerController: ObservableObject {
         activateAudioSession()
         updateNowPlaying()
 
-        if let file = entry.localFile {
-            sources = [.file(file, label: "Downloaded")]
+        if let record {
+            sources = [.file(AppStore.file(of: record), label: "Downloaded")]
             sourceIndex = 0
-            record(entry.item)
-            startSource(resumeAt: resumePosition(for: entry.item))
-            loadArtwork(from: entry.item.thumbnails.best(minWidth: 480))
+            recordWatch(entry.item)
+            startSource(resumeAt: resumeAt ?? resumePosition(for: entry.item))
+            loadArtwork(from: store.localArtwork(for: entry.item)
+                ?? entry.item.thumbnails.best(minWidth: 480))
+            loadSegments(for: record, entry: entry)
+            return
+        }
+        guard NetworkStatus.shared.isOnline else {
+            fail("This video is not downloaded, and there is no network.")
             return
         }
 
@@ -305,18 +398,51 @@ final class PlayerController: ObservableObject {
                 self.sourceIndex = 0
                 self.loadArtwork(from: details.thumbnails.best(minWidth: 480))
                 guard !self.sources.isEmpty else {
-                    self.state = .failed("No stream that iOS can play was found.")
+                    self.advance(orFail: "No stream that iOS can play was found.", isChosen: isChosen)
                     return
                 }
-                self.record(details.asItem)
+                self.recordWatch(details.asItem)
                 self.loadSegments(for: details, entry: entry)
                 let start = details.startPosition.map(Double.init).flatMap { $0 > 0 ? $0 : nil }
-                self.startSource(resumeAt: start ?? self.resumePosition(for: details.asItem))
+                self.startSource(resumeAt: resumeAt ?? start
+                    ?? self.resumePosition(for: details.asItem))
             } catch {
                 guard let self, !Task.isCancelled, self.current?.id == entry.id else { return }
-                self.state = .failed(error.localizedDescription)
+                let cause = DownloadRecovery.Cause(kind: (error as? ExtractorFailure)?.kind ?? "")
+                self.advance(orFail: error.localizedDescription, isChosen: isChosen,
+                             onlySaved: cause != .video)
             }
         }
+    }
+
+    private func fail(_ message: String) {
+        state = .failed(message)
+        endLoadingGrant()
+    }
+
+    /// In a list, a video that cannot play gives way to the next one, so that listening goes on.
+    /// `onlySaved`: the service is out of reach, so only a download can follow.
+    private func advance(orFail message: String, isChosen: Bool, onlySaved: Bool = false) {
+        let following = PlaybackQueue.next(after: index, count: queue.count) {
+            onlySaved ? record(for: queue[$0]) != nil : canPlay($0)
+        }
+        guard !isChosen, let following else { return fail(message) }
+        NSLog("[player] skipping an entry: %@", message)
+        index = following
+        loadCurrent()
+    }
+
+    private func beginLoadingGrant() {
+        guard loadingGrant == .invalid else { return }
+        loadingGrant = UIApplication.shared.beginBackgroundTask(withName: "Next video") { [weak self] in
+            MainActor.assumeIsolated { self?.endLoadingGrant() }
+        }
+    }
+
+    private func endLoadingGrant() {
+        guard loadingGrant != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(loadingGrant)
+        loadingGrant = .invalid
     }
 
     private func resumePosition(for item: InfoItem) -> Double {
@@ -324,7 +450,7 @@ final class PlayerController: ObservableObject {
         return store.library.resumePosition(url: item.url, duration: Double(item.duration ?? 0)) ?? 0
     }
 
-    private func record(_ item: InfoItem) {
+    private func recordWatch(_ item: InfoItem) {
         guard store.library.settings.recordHistory else { return }
         let existing = store.library.history.first { $0.item.url == item.url }?.position ?? 0
         store.library.recordWatch(item, position: existing)
@@ -332,7 +458,14 @@ final class PlayerController: ObservableObject {
 
     private func startSource(resumeAt seconds: Double) {
         guard let source = currentSource else {
-            state = .failed("None of the available streams could be played.")
+            if isPlayingDownload, NetworkStatus.shared.isOnline {
+                // The file is damaged: the service still has the video.
+                queue[index].isStreamed = true
+                loadCurrent(resumeAt: seconds)
+            } else {
+                advance(orFail: "None of the available streams could be played.",
+                        isChosen: queue.count == 1)
+            }
             return
         }
         sourceLabel = source.label
@@ -381,6 +514,7 @@ final class PlayerController: ObservableObject {
                 switch status {
                 case .readyToPlay:
                     self.state = .ready
+                    self.endLoadingGrant()
                     NSLog("[player] ready: %@", self.sourceLabel)
                     self.updateDuration(from: item)
                     self.updateNowPlaying()
@@ -439,13 +573,13 @@ final class PlayerController: ObservableObject {
         if let url = current?.item.url {
             store.library.updatePosition(url: url, position: 0)
         }
-        if hasNext {
-            index += 1
+        if let nextIndex {
+            index = nextIndex
             loadCurrent()
         } else if store.library.settings.autoplayRelated,
                   let next = details?.relatedItems.first(where: { $0.type == .stream }) {
-            queue.append(QueueEntry(item: next))
-            index += 1
+            enqueue(next)
+            index = queue.count - 1
             loadCurrent()
         }
     }
@@ -529,6 +663,22 @@ final class PlayerController: ObservableObject {
             let found = await CommunityServices.segments(videoID: videoID,
                                                          settings: settings.sponsorBlock)
             guard let self, !Task.isCancelled, self.current?.id == entry.id else { return }
+            self.segments = found
+        }
+    }
+
+    /// A download brings the segments saved with it; the server has newer ones when it answers.
+    private func loadSegments(for record: DownloadRecord, entry: QueueEntry) {
+        let settings = store.library.settings
+        guard settings.sponsorBlockEnabled, record.item.serviceId == 0,
+              let videoID = YouTubeChannelAPI.videoID(in: record.item.url),
+              !settings.sponsorBlock.whitelist.contains(record.item.uploaderName ?? "") else { return }
+        segments = record.segments ?? []
+        guard NetworkStatus.shared.isOnline else { return }
+        segmentTask = Task { [weak self] in
+            let found = await CommunityServices.segments(videoID: videoID,
+                                                         settings: settings.sponsorBlock)
+            guard let self, !found.isEmpty, !Task.isCancelled, self.current?.id == entry.id else { return }
             self.segments = found
         }
     }

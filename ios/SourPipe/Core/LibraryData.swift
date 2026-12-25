@@ -50,11 +50,25 @@ public struct LocalPlaylist: Codable, Hashable, Identifiable {
     public var id: UUID
     public var name: String
     public var items: [InfoItem]
+    /// The service's playlist this one was kept from.
+    public var source: PlaylistSource?
+    /// Videos added from now on are downloaded too, in this kind.
+    public var keepsOffline: DownloadKind?
 
     public init(id: UUID = UUID(), name: String, items: [InfoItem] = []) {
         self.id = id
         self.name = name
         self.items = items
+    }
+
+    /// The settings of a later version must not make the whole library unreadable.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        items = try c.decode([InfoItem].self, forKey: .items)
+        source = (try? c.decodeIfPresent(PlaylistSource.self, forKey: .source)) ?? nil
+        keepsOffline = (try? c.decodeIfPresent(DownloadKind.self, forKey: .keepsOffline)) ?? nil
     }
 }
 
@@ -66,15 +80,18 @@ public struct DownloadRecord: Codable, Hashable, Identifiable {
     public var fileName: String
     public var isAudio: Bool
     public var createdAt: Date
+    /// SponsorBlock's segments when it was saved, to skip them with no network.
+    public var segments: [SponsorSegment]?
 
     public init(id: UUID = UUID(), item: InfoItem, label: String, fileName: String, isAudio: Bool,
-                createdAt: Date = Date()) {
+                createdAt: Date = Date(), segments: [SponsorSegment]? = nil) {
         self.id = id
         self.item = item
         self.label = label
         self.fileName = fileName
         self.isAudio = isAudio
         self.createdAt = createdAt
+        self.segments = segments
     }
 }
 
@@ -158,6 +175,7 @@ public struct LibraryData: Codable, Equatable {
     public var history: [HistoryEntry] = []
     public var playlists: [LocalPlaylist] = []
     public var downloads: [DownloadRecord] = []
+    public var downloadQueue: [DownloadRequest] = []
     public var searches: [String] = []
     public var savedPlaylists: [InfoItem] = []
     public var feedGroups: [FeedGroup] = []
@@ -166,7 +184,7 @@ public struct LibraryData: Codable, Equatable {
 
     enum CodingKeys: CodingKey {
         case settings, subscriptions, history, playlists, downloads, searches
-        case savedPlaylists, feedGroups
+        case savedPlaylists, feedGroups, downloadQueue
     }
 
     /// Fields missing from an older file keep their defaults instead of failing the whole load.
@@ -180,6 +198,8 @@ public struct LibraryData: Codable, Equatable {
         searches = try c.decodeIfPresent([String].self, forKey: .searches) ?? []
         savedPlaylists = try c.decodeIfPresent([InfoItem].self, forKey: .savedPlaylists) ?? []
         feedGroups = try c.decodeIfPresent([FeedGroup].self, forKey: .feedGroups) ?? []
+        // Asking again is easy: an entry that cannot be read must not cost the library.
+        downloadQueue = (try? c.decodeIfPresent([DownloadRequest].self, forKey: .downloadQueue)) ?? []
     }
 
     public func isSubscribed(_ url: String) -> Bool {

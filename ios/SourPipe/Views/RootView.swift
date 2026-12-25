@@ -5,6 +5,8 @@ enum Route: Hashable, Identifiable {
     case channel(serviceId: Int, url: String, name: String)
     case playlist(serviceId: Int, url: String, name: String)
     case localPlaylist(UUID)
+    /// Opened from a playlist, which then plays on from there.
+    case playlistVideo(InfoItem, playlist: UUID)
     case history
     case downloads
     case subscriptions
@@ -23,6 +25,7 @@ enum Route: Hashable, Identifiable {
 
 struct RouteScreen: View {
     let route: Route
+    @EnvironmentObject private var store: AppStore
 
     var body: some View {
         switch route {
@@ -34,6 +37,8 @@ struct RouteScreen: View {
             PlaylistView(serviceId: serviceId, url: url, name: name)
         case .localPlaylist(let id):
             LocalPlaylistView(id: id)
+        case .playlistVideo(let item, let id):
+            StreamView(item: item, list: store.library.playlists.first { $0.id == id }?.items ?? [])
         case .history:
             HistoryView()
         case .downloads:
@@ -132,7 +137,7 @@ struct RootView: View {
             // `-testPlayDownload YES` opens the newest download in the player.
             if UserDefaults.standard.bool(forKey: "testPlayDownload"),
                let record = store.library.downloads.first {
-                player.playDownload(record)
+                player.playDownloads([record])
                 showingPlayer = true
             }
             // `-testPopup <url>` plays in the popup; `-testDownload <url>` saves an audio track.
@@ -141,12 +146,21 @@ struct RootView: View {
                 player.play(item, mode: .popup)
             }
             if let link = UserDefaults.standard.string(forKey: "testDownload"),
-               case .stream(let item)? = try? await LinkResolver.route(for: link),
-               let details = try? await Extractor.stream(serviceId: item.serviceId, url: link) {
-                let options = PlaybackPlanner.downloadOptions(for: details)
-                if let option = options.first(where: { $0.label.hasPrefix("Audio") }) ?? options.last {
-                    NSLog("[download] test: %@", option.label)
-                    downloads.start(option, details: details)
+               case .stream(let item)? = try? await LinkResolver.route(for: link) {
+                downloads.request([item], kind: .audio)
+            }
+            // `-testDownloadPlaylist <url>` keeps a playlist and downloads its audio;
+            // `-testOpenPlaylist YES` opens the first playlist, and `-testPlayPlaylist YES` plays it.
+            if let link = UserDefaults.standard.string(forKey: "testDownloadPlaylist"),
+               let playlist = try? await Extractor.playlist(serviceId: 0, url: link) {
+                downloads.download(playlist, kind: .audio)
+            }
+            if let playlist = store.library.playlists.first {
+                if UserDefaults.standard.bool(forKey: "testPlayPlaylist") {
+                    player.playPlaylist(playlist.items, mode: .background)
+                }
+                if UserDefaults.standard.bool(forKey: "testOpenPlaylist") {
+                    linkTarget = .localPlaylist(playlist.id)
                 }
             }
             if let link = UserDefaults.standard.string(forKey: "openLink") {

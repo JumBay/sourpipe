@@ -8,6 +8,12 @@ struct PlaylistView: View {
     @StateObject private var model = ItemListModel()
     @State private var playlist: PlaylistDetails?
     @State private var error: String?
+    @Environment(\.controllers) private var controllers
+
+    /// The copy in the library, once downloaded.
+    private var kept: LocalPlaylist? {
+        store.library.playlist(from: PlaylistSource(serviceId: serviceId, url: playlist?.url ?? url))
+    }
 
     var body: some View {
         List {
@@ -21,6 +27,15 @@ struct PlaylistView: View {
                         .foregroundColor(.secondary)
                 }
                 PlayAllButtons(items: model.items)
+                OfflineBar(items: kept?.items ?? model.items, download: { kind in
+                    controllers?.downloads.download(playlist, kind: kind)
+                }, playlistID: kept?.id)
+            }
+            if let kept {
+                NavigationLink(value: Route.localPlaylist(kept.id)) {
+                    Label("Open in your library", systemImage: "books.vertical")
+                        .font(.footnote)
+                }
             }
             if let error {
                 StatusView(title: "Could not load this playlist", message: error) {

@@ -44,9 +44,16 @@ struct PlaylistsView: View {
                     NavigationLink(value: Route.localPlaylist(playlist.id)) {
                         VStack(alignment: .leading) {
                             Text(playlist.name)
-                            Text("\(playlist.items.count) videos")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                            HStack(spacing: 4) {
+                                Text("\(playlist.items.count) videos")
+                                if store.library.offlineSummary(of: playlist.items,
+                                                                offline: store.offline).isComplete {
+                                    Image(systemName: "arrow.down.circle.fill")
+                                        .accessibilityLabel("Downloaded")
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                         }
                     }
                 }
@@ -81,6 +88,9 @@ struct PlaylistsView: View {
 struct LocalPlaylistView: View {
     let id: UUID
     @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var downloads: DownloadManager
+    @ObservedObject private var network = NetworkStatus.shared
+    @State private var isChecked = false
     @State private var renaming = false
     @State private var newName = ""
 
@@ -91,8 +101,30 @@ struct LocalPlaylistView: View {
         List {
             if !items.isEmpty {
                 PlayAllButtons(items: items)
+                OfflineBar(items: items, download: { downloads.request(items, kind: $0) },
+                           playlistID: id)
             }
-            ForEach(items) { LinkedItemRow(item: $0) }
+            if let index, isKeptOffline || !store.offline.records(for: items).isEmpty {
+                Toggle(isOn: keepsNewVideos(index)) {
+                    Text(newVideosKind(index) == .audio ? "Download new videos as audio"
+                                                        : "Download new videos")
+                }
+                .font(.footnote)
+            }
+            let requests = Dictionary(store.library.downloadRequests(for: items).map {
+                (VideoKey.of($0.item), $0)
+            }) { first, _ in first }
+            ForEach(items) { item in
+                let isSaved = store.offline.record(for: item) != nil
+                NavigationLink(value: Route.playlistVideo(item, playlist: id)) {
+                    HStack {
+                        ItemRow(item: item, localArtwork: isSaved ? store.localArtwork(for: item) : nil)
+                        OfflineMark(isSaved: isSaved, request: requests[VideoKey.of(item)])
+                    }
+                    .opacity(network.isOnline || isSaved ? 1 : 0.4)
+                }
+                .contextMenu { StreamItemMenu(item: item) }
+            }
                 .onDelete { offsets in
                     if let index { store.library.playlists[index].items.remove(atOffsets: offsets) }
                 }
@@ -104,6 +136,12 @@ struct LocalPlaylistView: View {
                 }
         }
         .listStyle(.plain)
+        .refreshable { try? await downloads.refresh(playlist: id) }
+        .task {
+            guard !isChecked, network.isOnline else { return }
+            isChecked = true
+            try? await downloads.refresh(playlist: id)
+        }
         .navigationTitle(index.map { store.library.playlists[$0].name } ?? "Playlist")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { EditButton() }
@@ -121,6 +159,25 @@ struct LocalPlaylistView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private var isKeptOffline: Bool {
+        index.flatMap { store.library.playlists[$0].keepsOffline } != nil
+    }
+
+    /// As the rest of the playlist was saved.
+    private func newVideosKind(_ index: Int) -> DownloadKind {
+        store.library.playlists[index].keepsOffline
+            ?? (store.offline.records(for: items).contains { !$0.isAudio } ? .video : .audio)
+    }
+
+    /// Turning it on also downloads what is missing now.
+    private func keepsNewVideos(_ index: Int) -> Binding<Bool> {
+        Binding(get: { isKeptOffline }, set: { isOn in
+            let kind = newVideosKind(index)
+            store.library.playlists[index].keepsOffline = isOn ? kind : nil
+            if isOn { downloads.request(items, kind: kind) }
+        })
     }
 }
 
@@ -164,47 +221,69 @@ struct DownloadsView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var player: PlayerController
+    @State private var isDeletingAll = false
 
     var body: some View {
+        let records = store.library.downloads
         List {
             HomeTabsSlot()
-            ForEach(downloads.jobs) { job in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(job.title).font(.footnote).lineLimit(2)
-                    if let error = job.error {
-                        Text(error).font(.caption).foregroundColor(.red)
-                    } else {
-                        ProgressView(job.phase, value: job.progress)
-                            .font(.caption2)
-                    }
-                }
-                .swipeActions {
-                    Button(job.error == nil ? "Cancel" : "Remove", role: .destructive) {
-                        downloads.cancel(job)
-                    }
-                }
+            DownloadQueueSection()
+            if !records.isEmpty {
+                PlayAllButtons(items: records.map(\.item))
+                Text(Format.bytes(store.offline.bytes(of: records)) + " on this device")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .listRowSeparator(.hidden)
             }
-            ForEach(store.library.downloads) { record in
+            ForEach(records) { record in
+                let isThere = store.offline.has(record)
                 Button {
-                    player.playDownload(record)
+                    if isThere {
+                        let playable = records.filter(store.offline.has)
+                        player.playDownloads(playable,
+                                             startingAt: playable.firstIndex(of: record) ?? 0)
+                    } else {
+                        downloads.request([record.item], kind: record.isAudio ? .audio : .video)
+                    }
                 } label: {
                     VStack(alignment: .leading) {
-                        ItemRow(item: record.item)
-                        Text(record.label).font(.caption2).foregroundColor(.secondary)
+                        ItemRow(item: record.item, localArtwork: store.localArtwork(for: record.item))
+                        Text(caption(record, isThere: isThere))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu { StreamItemMenu(item: record.item) }
                 .swipeActions {
-                    Button("Delete", role: .destructive) { downloads.delete(record) }
+                    Button("Delete", role: .destructive) { downloads.delete([record]) }
                 }
             }
         }
         .listStyle(.plain)
         .navigationTitle("Downloads")
         .overlay {
-            if downloads.jobs.isEmpty && store.library.downloads.isEmpty {
+            if store.library.downloadQueue.isEmpty && records.isEmpty {
                 Text("Nothing downloaded yet").foregroundColor(.secondary)
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Delete all", role: .destructive) { isDeletingAll = true }
+                    .disabled(records.isEmpty)
+            }
+        }
+        .confirmationDialog("Delete every download?", isPresented: $isDeletingAll,
+                            titleVisibility: .visible) {
+            Button("Delete all", role: .destructive) { downloads.delete(records) }
+        } message: {
+            Text("Playlists and history stay.")
+        }
+    }
+
+    private func caption(_ record: DownloadRecord, isThere: Bool) -> String {
+        guard isThere else { return "File missing. Tap to download it again." }
+        return record.label + ", " + Format.bytes(store.offline.files[record.fileName] ?? 0)
     }
 }

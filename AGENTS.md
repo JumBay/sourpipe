@@ -11,6 +11,10 @@ dans `JumBay/sourpipe`. Le README décrit l'app ; ce fichier, ce qui est propre 
 - **Tests du cœur** : `swift test` dans `ios/` (léger).
 - **Build simulateur** : `iris-mac lourd -- xcodebuild -project ios/SourPipe.xcodeproj -scheme SourPipe -configuration Debug -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=27.0" -derivedDataPath tmp/dd build CODE_SIGNING_ALLOWED=NO`.
   En Debug, `-openLink <url>` ouvre un lien au lancement (voir `RootView.swift`).
+  `-testDownloadPlaylist <url>`, `-testOpenPlaylist YES`, `-testPlayPlaylist YES` et `-testOffline YES`
+  (coupe les requêtes de l'app : un simulateur partage le réseau du Mac) prouvent le hors ligne.
+- **Hors ligne** : règles dans `Core/Offline.swift` (testées), file dans `DownloadManager`, fichier
+  local choisi par `PlayerController.record(for:)`. Qui ajoute à `library.downloadQueue` télécharge.
 - **iPhone de JB** : `iris-mac lourd -- sh scripts/jb-iphone.sh` (Release, équipe QNZXB5C2K7,
   identifiant `app.sourpipe.jbm`, celui de l'app déjà installée : la mise à jour garde abonnements
   et historique). L'iPhone doit être branché ou joignable (`xcrun devicectl list devices`).

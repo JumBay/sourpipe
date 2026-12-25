@@ -18,6 +18,8 @@ struct Thumbnail: View {
 
 struct ItemRow: View {
     let item: InfoItem
+    /// The picture saved with a download, shown instead of the service's.
+    var localArtwork: URL?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -53,7 +55,7 @@ struct ItemRow: View {
                 .frame(width: 128)
         } else {
             ZStack(alignment: .bottomTrailing) {
-                Thumbnail(url: item.thumbnails.best(minWidth: 240))
+                Thumbnail(url: localArtwork ?? item.thumbnails.best(minWidth: 240))
                     .frame(width: 128, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 if let badge {
@@ -295,7 +297,7 @@ struct AddToPlaylistMenu: View {
         Menu {
             ForEach(store.library.playlists) { playlist in
                 Button(playlist.name) {
-                    store.library.add(item, toPlaylist: playlist.id)
+                    store.add(item, toPlaylist: playlist.id)
                 }
             }
             Button {
