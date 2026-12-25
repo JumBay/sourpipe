@@ -142,25 +142,33 @@ struct PlaylistQuery: EntityStringQuery {
     @MainActor func suggestedEntities() async throws -> [PlaylistEntity] { all }
 }
 
-/// The French phrases are in fr.lproj/AppShortcuts.strings, one for each phrase here.
+/// The French phrases are in fr.lproj/AppShortcuts.strings, one for each phrase here. Siri may keep
+/// "search in …" and "play … on …" for its own search and media requests, and answer that the app
+/// does not support them: hence the phrases that start with the app or sound like neither.
 struct SourPipeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: SearchAndPlayIntent(),
-                    phrases: ["Search in \(.applicationName)",
+                    phrases: ["\(.applicationName) search",
+                              "New \(.applicationName) search",
+                              "Ask \(.applicationName)",
+                              "Search in \(.applicationName)",
                               "Search with \(.applicationName)",
                               "Listen to something in \(.applicationName)"],
                     shortTitle: "Search and play", systemImageName: "magnifyingglass")
         AppShortcut(intent: PlayPlaylistIntent(),
-                    phrases: ["Play \(\.$playlist) in \(.applicationName)",
+                    phrases: ["\(.applicationName) playlist \(\.$playlist)",
+                              "Play \(\.$playlist) in \(.applicationName)",
                               "Play the playlist \(\.$playlist) in \(.applicationName)",
                               "Play a playlist in \(.applicationName)"],
                     shortTitle: "Play a playlist", systemImageName: "music.note.list")
         AppShortcut(intent: PlayDownloadsIntent(),
-                    phrases: ["Play my downloads in \(.applicationName)",
+                    phrases: ["\(.applicationName) downloads",
+                              "Play my downloads in \(.applicationName)",
                               "Play \(.applicationName) downloads"],
                     shortTitle: "Play downloads", systemImageName: "arrow.down.circle")
         AppShortcut(intent: ResumePlaybackIntent(),
-                    phrases: ["Resume \(.applicationName)", "Continue \(.applicationName)"],
+                    phrases: ["\(.applicationName) resume", "Resume \(.applicationName)",
+                              "Continue \(.applicationName)"],
                     shortTitle: "Resume playback", systemImageName: "play.fill")
     }
 }

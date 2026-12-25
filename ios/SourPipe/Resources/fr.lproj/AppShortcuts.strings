@@ -1,3 +1,9 @@
+"${applicationName} search" = "${applicationName} recherche";
+"New ${applicationName} search" = "Nouvelle recherche ${applicationName}";
+"Ask ${applicationName}" = "Demande à ${applicationName}";
+"${applicationName} downloads" = "${applicationName} téléchargements";
+"${applicationName} playlist ${playlist}" = "${applicationName} playlist ${playlist}";
+"${applicationName} resume" = "${applicationName} reprise";
 "Search in ${applicationName}" = "Cherche dans ${applicationName}";
 "Search with ${applicationName}" = "Recherche avec ${applicationName}";
 "Listen to something in ${applicationName}" = "Écouter quelque chose sur ${applicationName}";
