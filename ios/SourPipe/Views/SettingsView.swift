@@ -115,6 +115,10 @@ struct SettingsView: View {
                 Text("When a service asks for a CAPTCHA, solving it in the app keeps the cookies it sets and sends them to that service only.")
             }
             Section("About") {
+                LabeledContent("Version", value: AppVersion.number)
+                if let build = AppVersion.buildInfo {
+                    LabeledContent("Built from", value: build)
+                }
                 LabeledContent("Extractor", value: ExtractorVersion.commit)
                 Link("Licence: GPL v3 or later",
                      destination: URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!)
@@ -166,6 +170,22 @@ struct SettingsView: View {
         } catch {
             return "That file could not be read: \(error.localizedDescription)"
         }
+    }
+}
+
+enum AppVersion {
+    /// "0.1.0 (46)": the version, then the build number.
+    static var number: String {
+        "\(string("CFBundleShortVersionString") ?? "unknown") (\(string("CFBundleVersion") ?? "?"))"
+    }
+
+    /// The commit and date, when the build was given them as SOURPIPE_BUILD_INFO.
+    static var buildInfo: String? { string("SourPipeBuildInfo") }
+
+    private static func string(_ key: String) -> String? {
+        guard let text = Bundle.main.object(forInfoDictionaryKey: key) as? String,
+              !text.isEmpty else { return nil }
+        return text
     }
 }
 
