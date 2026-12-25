@@ -35,6 +35,12 @@ dans `JumBay/sourpipe`. Le README décrit l'app ; ce fichier, ce qui est propre 
   l'App ID `app.sourpipe.jbm`, avec l'accord de JB ; `jb-iphone.sh` signe avec `ios/Siri.entitlements`
   et passe `SOURPIPE_SIRI=YES`, sans quoi l'app ne demande rien à Siri. Le nouveau Siri d'iOS 27
   (schéma `.audio.playAudio`) n'est pas disponible sur iPhone dans l'UE.
+- **Recherche vocale** (`Player/VoiceSearch.swift`) : Siri répond tout de suite, l'app cherche ensuite ;
+  un bip en boucle (qui la tient aussi éveillée), l'écran verrouillé et la barre du bas le montrent, un
+  échec est dit à voix haute. Ne pas refaire attendre Siri : elle ne montre rien pendant ce temps.
+- **Son seul** : YouTube refuse par moments (403) la suite d'un fichier audio, et une
+  `AVMutableComposition` joue alors du silence sans erreur. D'où la piste audio du HLS d'abord
+  (`Core/HLSMaster.swift`) et le contrôle du dernier octet dans `MediaMerge`.
 - **TestFlight** : pas en place. Il faudrait que JB crée la fiche de l'app dans App Store Connect
   (l'API refuse de créer une app). L'App ID explicite existe depuis le 25/12/2026.
 - **Extracteur** : `ios/SourPipe/Resources/extractor.jsbundle` est construit depuis NewPipeExtractor
