@@ -87,30 +87,97 @@ struct KeyCount: View {
                 // A live stream's count is who watches now, not views.
                 if !item.isLive {
                     // Only counts already known: a row never makes a request for one.
-                    ReachLabel(views: item.viewCount, unit: "subs",
+                    ReachLabel(views: item.viewCount,
                                subscribers: pageSubscriberCount
                                    ?? store.library.subscriberCount(ofChannel: item.uploaderUrl))
                 }
             }
             .font(.footnote.weight(.semibold))
-        } else if item.type == .channel, let subs = Format.subscribers(item.subscriberCount) {
-            Text(subs).font(.footnote.weight(.semibold))
+        } else if item.type == .channel {
+            SubscriberCount(count: item.subscriberCount)
         }
     }
 }
 
-/// A video's views as a multiple of its channel's subscribers, coloured when the video reached
-/// more people than the channel has. Empty when either number is missing.
+/// "1.3M subscribers", the number large and the word small. Empty when the count is unknown.
+struct SubscriberCount: View {
+    let count: Int64?
+    var font = Font.subheadline.weight(.bold)
+    var unitFont = Font.caption2
+
+    var body: some View {
+        if let parts = Format.subscriberParts(count) {
+            (Text(parts.count).font(font)
+                + Text(" " + parts.unit).font(unitFont).foregroundColor(.secondary))
+                .accessibilityLabel(parts.count + " " + parts.unit)
+        }
+    }
+}
+
+/// A few lines of a long text, with a button to open and close it when it does not fit.
+struct ExpandableText: View {
+    let text: String
+    var lineLimit = 3
+    @State private var isExpanded = false
+    @State private var shownHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+
+    private var isCut: Bool { fullHeight > shownHeight + 1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(text)
+                .lineLimit(isExpanded ? nil : lineLimit)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .background(height { shownHeight = $0 })
+                .background(alignment: .top) {
+                    // The whole text at the same width, only to know whether some of it is hidden.
+                    Text(text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(height { fullHeight = $0 })
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+            if isExpanded || isCut {
+                Button(isExpanded ? "Show less" : "Show more") {
+                    withAnimation { isExpanded.toggle() }
+                }
+                .buttonStyle(.borderless)
+                .font(.footnote.weight(.semibold))
+            }
+        }
+        .font(.footnote)
+    }
+
+    private func height(_ report: @escaping (CGFloat) -> Void) -> some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear { report(proxy.size.height) }
+                .onChange(of: proxy.size.height) { report($0) }
+        }
+    }
+}
+
+/// A video's views as a multiple of its channel's subscribers, in a badge that names the two,
+/// coloured when the video reached more people than the channel has. Empty when either number is
+/// missing.
 struct ReachLabel: View {
     let views: Int64?
-    let unit: String
     let subscribers: Int64?
 
     var body: some View {
         if let reach = Format.reach(views: views, subscribers: subscribers) {
             let isBeyond = (Format.reachRatio(views: views, subscribers: subscribers) ?? 0) >= 1
-            Text(reach + " " + unit)
+            (Text(reach) + Text(" views/subs").font(.caption2.weight(.regular)))
                 .foregroundColor(isBeyond ? .accentColor : .secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background((isBeyond ? Color.accentColor : .secondary).opacity(0.15),
+                            in: Capsule())
                 .accessibilityLabel("Views are \(reach) the channel's subscribers")
         }
     }

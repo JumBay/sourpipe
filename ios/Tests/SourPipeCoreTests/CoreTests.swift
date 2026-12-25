@@ -631,6 +631,8 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Format.subscribers(item.subscriberCount), "1.3M subscribers")
         XCTAssertEqual(Format.subscribers(1), "1 subscriber")
         XCTAssertNil(Format.subscribers(-1), "hidden")
+        XCTAssertEqual(Format.subscriberParts(1_250_000)?.count, "1.3M")
+        XCTAssertEqual(Format.subscriberParts(1)?.unit, "subscriber")
     }
 
     func testReachComparesViewsWithSubscribers() {

@@ -81,19 +81,15 @@ struct ChannelView: View {
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(channel.name).font(.headline)
-                    if let subs = Format.subscribers(channel.subscriberCount) {
-                        Text(subs).font(.title2.weight(.bold))
-                    }
+                    SubscriberCount(count: channel.subscriberCount,
+                                    font: .title2.weight(.bold), unitFont: .caption)
                 }
             }
             if about != nil || uploads != nil || isLoadingAbout {
                 ChannelAboutView(about: about, uploads: uploads, isLoading: isLoadingAbout)
             }
             if let description = channel.description, !description.isEmpty {
-                Text(description)
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                    .lineLimit(3)
+                ExpandableText(text: description).foregroundColor(.secondary)
             }
         }
     }

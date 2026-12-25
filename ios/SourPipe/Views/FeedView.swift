@@ -205,6 +205,8 @@ struct FeedView: View {
         .task {
             await model.loadIfNeeded(store.library.subscriptions, settings: store.library.settings,
                                      onChannel: { store.remember($0, for: $1.url) })
+            // A feed still fresh was not checked: its rows would lack the counts never fetched.
+            await SubscriptionRefresh.shared.checkOld(in: store)
         }
     }
 }
@@ -327,9 +329,7 @@ struct SubscriptionsView: View {
                             .clipShape(Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text(subscription.name)
-                            if let subs = Format.subscribers(subscription.subscriberCount) {
-                                Text(subs).font(.footnote.weight(.semibold))
-                            }
+                            SubscriberCount(count: subscription.subscriberCount)
                         }
                     }
                 }

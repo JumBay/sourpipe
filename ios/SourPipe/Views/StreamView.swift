@@ -180,7 +180,6 @@ struct StreamDetailsSection: View {
     @EnvironmentObject private var player: PlayerController
     @Environment(\.controllers) private var controllers
     @State private var pane = Pane.related
-    @State private var showDescription = false
     @State private var dislikes: DislikeCounts?
 
     enum Pane: String, CaseIterable {
@@ -196,7 +195,7 @@ struct StreamDetailsSection: View {
                 HStack(spacing: 12) {
                     Text(views)
                     if !details.isLive {
-                        ReachLabel(views: details.viewCount, unit: "subscribers",
+                        ReachLabel(views: details.viewCount,
                                    subscribers: details.uploaderSubscriberCount)
                     }
                 }
@@ -212,11 +211,8 @@ struct StreamDetailsSection: View {
         uploaderRow
         sponsorBlockRows
         if let description = details.description, !description.isEmpty {
-            DisclosureGroup("Description", isExpanded: $showDescription) {
-                Text(HTMLText.plain(description, isHTML: details.descriptionType == "html"))
-                    .font(.footnote)
-                    .textSelection(.enabled)
-            }
+            ExpandableText(text: HTMLText.plain(description,
+                                                isHTML: details.descriptionType == "html"))
         }
         if !details.segments.isEmpty {
             DisclosureGroup("Chapters") {
@@ -381,9 +377,8 @@ struct StreamDetailsSection: View {
                         .clipShape(Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text(details.uploaderName ?? "").font(.subheadline.weight(.medium))
-                        if let subs = Format.subscribers(details.uploaderSubscriberCount) {
-                            Text(subs).font(.title3.weight(.semibold))
-                        }
+                        SubscriberCount(count: details.uploaderSubscriberCount,
+                                        font: .title3.weight(.bold), unitFont: .caption)
                     }
                 }
             }
