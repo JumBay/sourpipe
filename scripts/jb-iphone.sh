@@ -25,12 +25,17 @@ if [ -n "$DEVICE" ]; then
   [ -z "$UDID" ] || DEST="id=$UDID"
 fi
 
+# Affiché dans Settings > About ; « + » : construit avec des changements pas commités.
+COMMIT=$(git rev-parse --short HEAD)
+[ -z "$(git status --porcelain)" ] || COMMIT="$COMMIT+"
+
 xcodebuild -project ios/SourPipe.xcodeproj -scheme SourPipe -configuration "$CONFIG" \
   -destination "$DEST" -derivedDataPath tmp/dd-iphone \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
   -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
   PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic \
   CURRENT_PROJECT_VERSION="$(git rev-list --count HEAD)" \
+  SOURPIPE_BUILD_INFO="$COMMIT, $(date '+%Y-%m-%d %H:%M')" \
   build
 
 APP="tmp/dd-iphone/Build/Products/$CONFIG-iphoneos/SourPipe.app"
