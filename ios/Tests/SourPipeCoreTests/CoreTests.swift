@@ -32,6 +32,21 @@ final class CoreTests: XCTestCase {
                         format: format, averageBitrate: rate, codec: codec, trackType: type)
     }
 
+    func testLongAudioComesFromTheAdaptiveStream() {
+        let hls = PlaybackSource.hls(URL(string: "https://x/master.m3u8")!)
+        var s = stream(hls: "https://x/master.m3u8", video: [video(360)], audio: [audio(128)])
+        let audioOnly = PlaybackPreferences(audioOnly: true)
+        s.duration = 14 * 60
+        XCTAssertEqual(PlaybackPlanner.sources(for: s, preferences: audioOnly).map(\.label),
+                       ["Audio 128 kbps m4a", hls.label, "360p"])
+        s.duration = 6 * 3600
+        XCTAssertEqual(PlaybackPlanner.sources(for: s, preferences: audioOnly).map(\.label),
+                       [hls.label, "Audio 128 kbps m4a", "360p"])
+        s.hlsUrl = nil
+        XCTAssertEqual(PlaybackPlanner.sources(for: s, preferences: audioOnly).first?.label,
+                       "Audio 128 kbps m4a")
+    }
+
     func testHlsIsPreferredForVideo() {
         let s = stream(hls: "https://x/master.m3u8", video: [video(360)], audio: [audio(128)])
         let sources = PlaybackPlanner.sources(for: s, preferences: .init())

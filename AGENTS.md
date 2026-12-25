@@ -24,6 +24,9 @@ dans `JumBay/sourpipe`. Le README décrit l'app ; ce fichier, ce qui est propre 
   jour : le build iPhone ne le réclame pas, sinon il ne se signerait plus ; une fois accordé, ajouter
   `--carplay` à `jb-iphone.sh` (jamais essayé). Le simulateur, lui, le reçoit toujours
   (`ios/CarPlay.entitlements`, signature `CODE_SIGN_IDENTITY=-` au lieu de `CODE_SIGNING_ALLOWED=NO`).
+  L'écran de la voiture n'a jamais été vu : le simulateur iOS 27 refuse un écran CarPlay (« is car
+  display: NO ») et CarPlay Simulator veut un iPhone branché, donc le droit. Listes et actions ont été
+  essayées le 25/12/2026 par un banc jetable qui touchait les lignes de `CarPlayController`.
   Sans le droit : l'écran « Now Playing », et les actions Siri et Raccourcis
   (`App/PlaybackIntents.swift`), à lancer par une automatisation « CarPlay connects ».
 - **TestFlight** : pas en place. Il faudrait que JB crée la fiche de l'app dans App Store Connect

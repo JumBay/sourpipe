@@ -565,6 +565,11 @@ final class PlayerController: ObservableObject {
 
     private func applyQualityLimit(to item: AVPlayerItem? = nil) {
         guard let item = item ?? player.currentItem else { return }
+        if isAudioOnly {
+            // The adaptive stream always has a picture: take the smallest, which nobody sees.
+            item.preferredMaximumResolution = CGSize(width: 1, height: 1)
+            return
+        }
         // "1080p" names the short side: 1920x1080 lying down, 1080x1920 upright.
         let short = CGFloat(store.library.settings.maxHeight)
         let long = short * 16 / 9

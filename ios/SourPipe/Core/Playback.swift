@@ -39,9 +39,17 @@ public enum PlaybackPlanner {
                                preferences: PlaybackPreferences) -> [PlaybackSource] {
         let audio = audioSources(for: stream)
         let video = videoSources(for: stream, maxHeight: preferences.maxHeight)
+        guard preferences.audioOnly else { return video + audio }
         // Audio-only mode still falls back to video when no audio file exists.
-        return preferences.audioOnly ? audio + video : video + audio
+        let isLong = stream.duration >= longAudio
+        let hls = isLong ? video.filter { if case .hls = $0 { return true } else { return false } } : []
+        return hls + audio + video.filter { !hls.contains($0) }
     }
+
+    /// From this many seconds, sound comes from the adaptive stream first. AVFoundation reads every
+    /// fragment of YouTube's audio file before it plays: a six-hour mix had not started after 20 s,
+    /// where its adaptive stream took 1.4 s.
+    static let longAudio: Int64 = 15 * 60
 
     public static func playableAudio(in stream: StreamDetails) -> [AudioStreamInfo] {
         // A dubbed track must not win over the original; streams without a type are the original.
