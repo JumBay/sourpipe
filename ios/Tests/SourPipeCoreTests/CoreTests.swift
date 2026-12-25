@@ -740,6 +740,8 @@ final class CoreTests: XCTestCase {
     func testChannelRequestsAskForWellFormedFields() throws {
         let requests = [YouTubeChannelAPI.aboutRequest(channelID: "UCX6OQ3DkcsbYNE6H8uQQuVA"),
                         YouTubeChannelAPI.uploadsRequest(channelID: "UCX6OQ3DkcsbYNE6H8uQQuVA",
+                                                         kind: .videos),
+                        YouTubeChannelAPI.uploadsRequest(channelID: "UCX6OQ3DkcsbYNE6H8uQQuVA",
                                                          kind: .shorts),
                         YouTubePaidPromotionAPI.request(videoID: "dQw4w9WgXcQ")]
         for request in requests {
@@ -749,16 +751,84 @@ final class CoreTests: XCTestCase {
         }
     }
 
-    func testAverageViewsCountEveryUpload() {
-        var about = ChannelAbout()
-        XCTAssertNil(about.averageViews(uploads: ChannelUploads(videos: 1, shorts: 0, streams: 0)))
-        about.viewCount = 500_000
-        XCTAssertNil(about.averageViews(uploads: nil), "no count of uploads")
-        XCTAssertEqual(about.averageViews(
-            uploads: ChannelUploads(videos: 45, shorts: 15, streams: 2)), 8065)
-        XCTAssertNil(about.averageViews(uploads: ChannelUploads(videos: 0, shorts: 0, streams: 0)))
-        about.videoCount = 100
-        XCTAssertEqual(about.averageViews(uploads: nil), 5000, "no split, but the total is known")
+    func testMedianViews() {
+        XCTAssertEqual(MedianViews([5, 1, 129_000, 3, 4])?.views, 4, "odd: the middle one")
+        XCTAssertEqual(MedianViews([10, 1, 129_000, 3, 4, 20])?.views, 7, "even: between the two")
+        XCTAssertEqual(MedianViews([0, 0, 0, 2, 9])?.views, 0, "no views is a number")
+        XCTAssertNil(MedianViews([1, 2, 3, 4]), "too few")
+        XCTAssertNil(MedianViews([]))
+        let long = MedianViews(Array(repeating: 100, count: 30) + Array(repeating: 9000, count: 70))
+        XCTAssertEqual(long?.views, 100, "only the latest")
+        XCTAssertEqual(long?.count, 30)
+        XCTAssertEqual(MedianViews([1, 2, 3, 4, 5])?.count, 5)
+    }
+
+    func testViewCountText() {
+        for (text, views) in ["4.4K views": 4400, "932 views": 932, "1 view": 1, "No views": 0,
+                              "71M views": 71_000_000, "1.1B views": 1_100_000_000,
+                              "1,234 views": 1234] as [String: Int64] {
+            XCTAssertEqual(YouTubeChannelAPI.viewCount(in: text), views, text)
+        }
+        for text in ["2 days ago", "3 waiting", "1.2K watching", "Premieres 12/26/26, 6:00 PM",
+                     "Room views", "K views", ""] {
+            XCTAssertNil(YouTubeChannelAPI.viewCount(in: text), text)
+        }
+    }
+
+    func testUploadListViews() throws {
+        func parts(_ texts: [String]) -> String {
+            "{\"metadataParts\":[" + texts.map { "{\"text\":{\"content\":\"\($0)\"}}" }
+                .joined(separator: ",") + "]}"
+        }
+        func list(_ items: [String]) throws -> UploadList {
+            try YouTubeChannelAPI.uploadList(from: Data("""
+                {"header":{"playlistHeaderRenderer":{"numVideosText":{"runs":[{"text":"45"},{"text":" videos"}]}}},
+                "contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":
+                {"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[
+                \(items.joined(separator: ","))]}}]}}}}]}}}
+                """.utf8))
+        }
+        func video(_ rows: [String]...) -> String {
+            """
+            {"lockupViewModel":{"metadata":{"lockupMetadataViewModel":{"metadata":
+            {"contentMetadataViewModel":{"metadataRows":[\(rows.map(parts).joined(separator: ","))]}}}}}}
+            """
+        }
+        let videos = try list([video(["Krysalid"], ["12K views", "21 hours ago"]),
+                               video(["Krysalid"], ["Premieres 12/26/26, 6:00 PM"]),
+                               video(["7 views"], ["932 views", "4 days ago"]),
+                               video(["Krysalid"]),
+                               "{\"continuationItemRenderer\":{}}",
+                               video(["No views", "1 minute ago"])])
+        XCTAssertEqual(videos, UploadList(count: 45, views: [12_000, 932, 0]))
+        let short = { (views: String) in """
+            {"richItemRenderer":{"content":{"shortsLockupViewModel":{"overlayMetadata":
+            {"secondRow":\(parts([views]))}}}}}
+            """ }
+        let shorts = try list(["{\"richGridRenderer\":{\"contents\":["
+            + short("71 views") + "," + short("129K views") + "]}}"])
+        XCTAssertEqual(shorts.views, [71, 129_000])
+    }
+
+    func testChannelNumbersKeepKindsApart() {
+        let videos = UploadList(count: 45, views: [10, 20, 30, 40, 50])
+        let shorts = UploadList(count: 15, views: [1, 2, 3, 4, 5, 6, 7])
+        let lives = UploadList(count: 9, views: Array(repeating: 1_000_000, count: 9))
+        let mixed = ChannelNumbers(videos: videos, shorts: shorts, streams: lives)
+        XCTAssertEqual(mixed.uploads, ChannelUploads(videos: 45, shorts: 15, streams: 9))
+        XCTAssertEqual(mixed.videoViews?.views, 30, "lives do not count")
+        XCTAssertEqual(mixed.shortViews?.views, 4)
+
+        let noShorts = ChannelNumbers(videos: videos, shorts: UploadList(count: 0), streams: nil)
+        XCTAssertNil(noShorts.shortViews)
+        XCTAssertNil(noShorts.uploads, "one count did not come")
+        XCTAssertEqual(noShorts.videoViews?.count, 5, "the medians do not need the counts")
+
+        // BBC News: too many uploads to count, but the latest are there.
+        let huge = ChannelNumbers(videos: UploadList(count: 13_561, views: videos.views),
+                                  shorts: UploadList(count: 6434), streams: UploadList(count: 6))
+        XCTAssertNil(huge.uploads)
+        XCTAssertNotNil(huge.videoViews)
     }
 
     func testPaidPromotionNotice() throws {
@@ -808,7 +878,7 @@ final class CoreTests: XCTestCase {
 
     func testUploadCounts() throws {
         func count(_ json: String) throws -> Int64? {
-            try YouTubeChannelAPI.uploadCount(from: Data(json.utf8))
+            try YouTubeChannelAPI.uploadList(from: Data(json.utf8)).count
         }
         XCTAssertEqual(try count("""
         {"header":{"playlistHeaderRenderer":{"numVideosText":{"runs":[{"text":"1,218"},{"text":" videos"}]}}}}

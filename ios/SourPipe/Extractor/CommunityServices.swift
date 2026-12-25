@@ -127,7 +127,8 @@ actor SponsorChecks {
     }
 }
 
-/// The About panel and upload counts of a YouTube channel. Extras too: the page shows without them.
+/// The About panel, upload counts and median views of a YouTube channel. Extras too: the page
+/// shows without them.
 enum ChannelServices {
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -140,19 +141,15 @@ enum ChannelServices {
                     parse: YouTubeChannelAPI.about(from:))
     }
 
-    /// nil unless all three counts are known and complete.
-    static func uploads(channelID: String) async -> ChannelUploads? {
-        @Sendable func count(_ kind: YouTubeChannelAPI.UploadKind) async -> Int64? {
+    static func numbers(channelID: String) async -> ChannelNumbers {
+        @Sendable func list(_ kind: YouTubeChannelAPI.UploadKind) async -> UploadList? {
             await fetch(YouTubeChannelAPI.uploadsRequest(channelID: channelID, kind: kind),
-                        parse: YouTubeChannelAPI.uploadCount(from:))
+                        parse: YouTubeChannelAPI.uploadList(from:))
         }
-        async let videos = count(.videos)
-        async let shorts = count(.shorts)
-        async let streams = count(.streams)
-        guard let videos = await videos, let shorts = await shorts,
-              let streams = await streams else { return nil }
-        let uploads = ChannelUploads(videos: videos, shorts: shorts, streams: streams)
-        return uploads.isComplete ? uploads : nil
+        async let videos = list(.videos)
+        async let shorts = list(.shorts)
+        async let streams = list(.streams)
+        return await ChannelNumbers(videos: videos, shorts: shorts, streams: streams)
     }
 
     private static func fetch<T>(_ request: URLRequest?, parse: (Data) throws -> T?) async -> T? {

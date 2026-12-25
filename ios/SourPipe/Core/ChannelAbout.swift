@@ -39,18 +39,65 @@ public struct ChannelUploads: Equatable {
     public var total: Int64 { videos + shorts + streams }
 }
 
-extension ChannelAbout {
-    /// The mean views of an upload, not the median: YouTube only gives the total. That total counts
-    /// Shorts and past lives too, so it is divided by all the uploads. nil when a number is missing.
-    public func averageViews(uploads: ChannelUploads?) -> Int64? {
-        guard let viewCount, let count = uploads?.total ?? videoCount, count > 0 else { return nil }
-        return Int64((Double(viewCount) / Double(count)).rounded())
+/// The views that half of a channel's latest uploads of one kind passed. A median, as one video
+/// that takes off would pull a mean far from what the channel usually gets.
+public struct MedianViews: Equatable {
+    /// The latest uploads looked at, like the sponsor count.
+    public static let limit = 30
+    /// Below this, a median says more about each video than about the channel.
+    public static let minimum = 5
+
+    public let views: Int64
+    /// How many uploads it was taken from: fewer than `limit` when the channel has no more.
+    public let count: Int
+
+    /// From the views of each upload, newest first. nil when there are too few.
+    public init?(_ latest: [Int64]) {
+        let sorted = latest.prefix(Self.limit).sorted()
+        guard sorted.count >= Self.minimum else { return nil }
+        let middle = sorted.count / 2
+        views = sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+        count = sorted.count
     }
 }
 
-/// The two requests behind `ChannelAbout` and `ChannelUploads`. NewPipeExtractor reads neither, and
+/// One of the playlists YouTube keeps for each channel, as far as its first page tells.
+public struct UploadList: Equatable {
+    /// nil when YouTube did not say.
+    public var count: Int64?
+    /// Views of up to 100 uploads, newest first, as rounded as YouTube shows them ("4.4K"). An
+    /// upload without a view count, such as a premiere to come, is left out.
+    public var views: [Int64]
+
+    public init(count: Int64?, views: [Int64] = []) {
+        self.count = count
+        self.views = views
+    }
+}
+
+/// What a channel's playlists say together. Past lives are counted, but have no median.
+public struct ChannelNumbers: Equatable {
+    /// nil unless all three counts are known and complete.
+    public let uploads: ChannelUploads?
+    public let videoViews: MedianViews?
+    public let shortViews: MedianViews?
+
+    /// A list is nil when its request failed.
+    public init(videos: UploadList?, shorts: UploadList?, streams: UploadList?) {
+        if let videos = videos?.count, let shorts = shorts?.count, let streams = streams?.count {
+            let uploads = ChannelUploads(videos: videos, shorts: shorts, streams: streams)
+            self.uploads = uploads.isComplete ? uploads : nil
+        } else {
+            uploads = nil
+        }
+        videoViews = videos.flatMap { MedianViews($0.views) }
+        shortViews = shorts.flatMap { MedianViews($0.views) }
+    }
+}
+
+/// The requests behind `ChannelAbout` and `ChannelNumbers`. NewPipeExtractor reads neither, and
 /// its channel and playlist pages weigh hundreds of kilobytes where these answers, cut down by
-/// `fields`, take a few.
+/// `fields`, take 30 at most.
 public enum YouTubeChannelAPI {
     public enum UploadKind: String, CaseIterable {
         case videos = "UULF", shorts = "UUSH", streams = "UULV"
@@ -84,8 +131,27 @@ public enum YouTubeChannelAPI {
     }
 
     public static func uploadsRequest(channelID: String, kind: UploadKind) -> URLRequest? {
-        request(["browseId": "VL" + kind.rawValue + channelID.dropFirst(2)],
-                fields: "header(playlistHeaderRenderer(numVideosText)),alerts")
+        func nested(_ path: String, _ field: String) -> String {
+            path.split(separator: "/").reversed().reduce(field) { "\($1)(\($0))" }
+        }
+        let parts = "metadataParts/text"
+        let item: String?
+        switch kind {
+        case .videos:
+            item = nested("lockupViewModel/metadata/lockupMetadataViewModel/metadata/"
+                + "contentMetadataViewModel/metadataRows/" + parts, "content")
+        case .shorts:
+            item = nested("richGridRenderer/contents/richItemRenderer/content/"
+                + "shortsLockupViewModel/overlayMetadata/secondRow/" + parts, "content")
+        case .streams:
+            item = nil // Only counted.
+        }
+        let list = item.map {
+            "," + nested("contents/twoColumnBrowseResultsRenderer/tabs/tabRenderer/content/"
+                + "sectionListRenderer/contents/itemSectionRenderer/contents", $0)
+        }
+        return request(["browseId": "VL" + kind.rawValue + channelID.dropFirst(2)],
+                       fields: "header(playlistHeaderRenderer(numVideosText)),alerts" + (list ?? ""))
     }
 
     private static func request(_ body: [String: Any], fields: String) -> URLRequest? {
@@ -187,8 +253,42 @@ public enum YouTubeChannelAPI {
         var alerts: [Alert]?
     }
 
+    public static func uploadList(from data: Data) throws -> UploadList {
+        UploadList(count: try uploadCount(from: data), views: try uploadViews(from: data))
+    }
+
+    private static func uploadViews(from data: Data) throws -> [Int64] {
+        /// Every text under a value, in order.
+        func texts(_ value: Any) -> [String] {
+            if let object = value as? [String: Any] {
+                return (object["content"] as? String).map { [$0] } ?? object.values.flatMap(texts)
+            }
+            return (value as? [Any])?.flatMap(texts) ?? []
+        }
+        func views(_ value: Any) -> [Int64] {
+            guard let object = value as? [String: Any] else {
+                return (value as? [Any])?.flatMap(views) ?? []
+            }
+            if let item = object["lockupViewModel"] ?? object["shortsLockupViewModel"] {
+                // Last, as the channel's name comes before, and could read like a view count.
+                return texts(item).compactMap(viewCount(in:)).suffix(1)
+            }
+            return object.values.flatMap(views)
+        }
+        return views(try JSONSerialization.jsonObject(with: data))
+    }
+
+    /// "4.4K views" -> 4400, "No views" -> 0. nil for any other text, as "3 waiting" or "2 days ago".
+    static func viewCount(in text: String) -> Int64? {
+        if text == "No views" { return 0 }
+        guard text.range(of: #"^[0-9][0-9.,]*[KMB]? views?$"#, options: .regularExpression) != nil,
+              let number = text.split(separator: " ").first else { return nil }
+        let scale: Double = ["K": 1e3, "M": 1e6, "B": 1e9][number.suffix(1)] ?? 1
+        return Double(number.filter { $0.isNumber || $0 == "." }).map { Int64(($0 * scale).rounded()) }
+    }
+
     /// nil when the answer does not say. A channel with none of a kind has no such playlist: 0.
-    public static func uploadCount(from data: Data) throws -> Int64? {
+    private static func uploadCount(from data: Data) throws -> Int64? {
         let response = try JSONDecoder().decode(PlaylistResponse.self, from: data)
         func text(_ runs: PlaylistResponse.Runs?) -> String {
             (runs?.runs ?? []).compactMap(\.text).joined()

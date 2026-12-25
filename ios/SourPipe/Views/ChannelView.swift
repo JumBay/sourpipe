@@ -10,7 +10,7 @@ struct ChannelView: View {
     @State private var tab: ChannelTab?
     @State private var error: String?
     @State private var about: ChannelAbout?
-    @State private var uploads: ChannelUploads?
+    @State private var numbers: ChannelNumbers?
     @State private var isLoadingAbout = false
     /// The channel's latest videos, once its videos tab has loaded.
     @State private var latestVideos: [SponsorChecks.Video] = []
@@ -107,7 +107,7 @@ struct ChannelView: View {
                 }
             }
             if hasNumbers {
-                ChannelFigures(about: about, uploads: uploads, isLoading: isLoadingAbout)
+                ChannelFigures(about: about, numbers: numbers, isLoading: isLoadingAbout)
             }
             sponsorCount
             if let description = channel.description, !description.isEmpty {
@@ -118,7 +118,7 @@ struct ChannelView: View {
         .padding(.vertical, 4)
     }
 
-    private var hasNumbers: Bool { about != nil || uploads != nil || isLoadingAbout }
+    private var hasNumbers: Bool { about != nil || numbers != nil || isLoadingAbout }
 
     private var origin: String {
         [about?.joined.map { "Created " + $0 }, about?.country]
@@ -146,11 +146,11 @@ struct ChannelView: View {
 
     /// Beside the channel's own loading, never before it: these numbers can come late or not at all.
     private func loadAbout() async {
-        guard let id = youTubeID, about == nil, uploads == nil else { return }
+        guard let id = youTubeID, about == nil, numbers == nil else { return }
         isLoadingAbout = true
-        async let uploads = ChannelServices.uploads(channelID: id)
+        async let numbers = ChannelServices.numbers(channelID: id)
         about = await ChannelServices.about(channelID: id)
-        self.uploads = await uploads
+        self.numbers = await numbers
         isLoadingAbout = false
     }
 
@@ -192,14 +192,14 @@ struct ChannelView: View {
 /// The channel in numbers, all of the same weight, in columns that wrap when the text is large.
 private struct ChannelFigures: View {
     let about: ChannelAbout?
-    let uploads: ChannelUploads?
+    let numbers: ChannelNumbers?
     let isLoading: Bool
     @ScaledMetric(relativeTo: .caption) private var columnWidth: CGFloat = 64
+    @ScaledMetric(relativeTo: .caption) private var medianWidth: CGFloat = 140
 
     private struct Figure: Identifiable {
         let title: String
         let value: String
-        var spokenTitle: String?
         var id: String { title }
     }
 
@@ -208,12 +208,7 @@ private struct ChannelFigures: View {
         if let views = Format.compact(about?.viewCount) {
             figures.append(Figure(title: "Total views", value: views))
         }
-        // Not before the split has come or failed: the number would change under the eyes.
-        if !isLoading, let average = Format.compact(about?.averageViews(uploads: uploads)) {
-            figures.append(Figure(title: "Avg. views", value: average,
-                                  spokenTitle: "views on average per upload"))
-        }
-        if let uploads {
+        if let uploads = numbers?.uploads {
             figures.append(Figure(title: "Videos", value: Format.exact(uploads.videos)))
             figures.append(Figure(title: "Shorts", value: Format.exact(uploads.shorts)))
             if uploads.streams > 0 {
@@ -226,21 +221,39 @@ private struct ChannelFigures: View {
         return figures
     }
 
+    /// Long videos and Shorts apart, as their views do not compare.
+    private var medians: [Figure] {
+        [(numbers?.videoViews, "videos"), (numbers?.shortViews, "Shorts")].compactMap { median, kind in
+            guard let median, let views = Format.views(median.views) else { return nil }
+            return Figure(title: "Median of last \(median.count) \(kind)", value: views)
+        }
+    }
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: 8,
-                                     alignment: .topLeading)],
-                  alignment: .leading, spacing: 12) {
-            // Holds the place of the numbers while they load.
-            ForEach(figures.isEmpty ? [Figure(title: " ", value: " ")] : figures) { figure in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(figure.value).font(.subheadline.weight(.semibold).monospacedDigit())
-                    Text(figure.title).font(.caption).foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            grid(figures, minimum: columnWidth, holdsPlace: true)
+            grid(medians, minimum: medianWidth, holdsPlace: isLoading)
+        }
+    }
+
+    /// `holdsPlace` keeps a line for numbers that have not come.
+    @ViewBuilder private func grid(_ figures: [Figure], minimum: CGFloat,
+                                   holdsPlace: Bool) -> some View {
+        if !figures.isEmpty || holdsPlace {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 8,
+                                         alignment: .topLeading)],
+                      alignment: .leading, spacing: 12) {
+                ForEach(figures.isEmpty ? [Figure(title: " ", value: " ")] : figures) { figure in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(figure.value).font(.subheadline.weight(.semibold).monospacedDigit())
+                        Text(figure.title).font(.caption).foregroundColor(.secondary)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(figure.value + " " + figure.title)
+                    .accessibilityHidden(figures.isEmpty)
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(figure.value + " " + (figure.spokenTitle ?? figure.title))
-                .accessibilityHidden(figures.isEmpty)
             }
         }
     }
