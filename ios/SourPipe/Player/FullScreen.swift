@@ -252,9 +252,11 @@ private final class FullScreenControls: UIView {
     private let panel = UIStackView()
     private let autoButton = UIButton(type: .system)
     private let slider = UISlider()
+    private lazy var sliderTouch = SliderTouch(slider)
     private var hideTimer: Timer?
     private let isPlaying: () -> Bool
     private var isShown = false
+    private var isPanelOpen = false
     private var rowCenter: NSLayoutConstraint?
 
     init(close: @escaping () -> Void, isPlaying: @escaping () -> Bool) {
@@ -299,13 +301,15 @@ private final class FullScreenControls: UIView {
             self.refreshBrightness()
             self.show()
         }, for: .valueChanged)
+        // The bar's time on screen starts again when the finger leaves it.
+        sliderTouch.addAction(UIAction { [weak self] _ in self?.show() },
+                              for: [.touchUpInside, .touchUpOutside, .touchCancel])
         // A rotated slider keeps its unrotated frame for layout: it sits in a holder the other way.
-        let holder = UIView()
+        let holder = sliderTouch
         holder.translatesAutoresizingMaskIntoConstraints = false
         slider.translatesAutoresizingMaskIntoConstraints = false
-        holder.addSubview(slider)
         NSLayoutConstraint.activate([
-            holder.widthAnchor.constraint(equalToConstant: 34),
+            holder.widthAnchor.constraint(equalToConstant: 52),
             holder.heightAnchor.constraint(equalToConstant: 150),
             slider.widthAnchor.constraint(equalToConstant: 150),
             slider.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
@@ -324,19 +328,21 @@ private final class FullScreenControls: UIView {
         panel.addArrangedSubview(Self.icon("sun.max.fill"))
         panel.addArrangedSubview(holder)
         panel.addArrangedSubview(Self.icon("sun.min"))
-        panel.isHidden = true
+        // Shown and hidden by its alpha, never by `isHidden` in a stack view: animating that one can
+        // leave the bar drawn but hidden for UIKit, so on screen for good and deaf to touches.
+        panel.alpha = 0
 
-        let row = UIStackView(arrangedSubviews: [buttons, panel])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 12
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
-        let rowCenter = row.centerYAnchor.constraint(equalTo: centerYAnchor)
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(buttons)
+        addSubview(panel)
+        let rowCenter = buttons.centerYAnchor.constraint(equalTo: centerYAnchor)
         self.rowCenter = rowCenter
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 8),
+            buttons.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 8),
             rowCenter,
+            panel.leadingAnchor.constraint(equalTo: buttons.trailingAnchor, constant: 12),
+            panel.centerYAnchor.constraint(equalTo: buttons.centerYAnchor),
         ])
         refreshBrightness()
     }
@@ -364,32 +370,41 @@ private final class FullScreenControls: UIView {
 
     func show() {
         isShown = true
+        fade(0.2)
         hideTimer?.invalidate()
-        UIView.animate(withDuration: 0.2) { self.buttons.alpha = 1 }
         // The brightness bar stays longer: it is being used.
-        hideTimer = Timer.scheduledTimer(withTimeInterval: panel.isHidden ? 3 : 7, repeats: false) { [weak self] _ in
+        hideTimer = Timer.scheduledTimer(withTimeInterval: isPanelOpen ? 7 : 3, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.hideIfPlaying() }
         }
     }
 
-    /// AVKit keeps its controls up while the video is paused, and so do these.
+    /// AVKit keeps its controls up while the video is paused, and so do these. They also stay while
+    /// a finger is on the brightness bar.
     private func hideIfPlaying() {
-        if isPlaying() { hide() } else { show() }
+        if isPlaying(), !sliderTouch.isTracking { hide() } else { show() }
     }
 
     private func hide() {
         isShown = false
+        isPanelOpen = false
         hideTimer?.invalidate()
-        UIView.animate(withDuration: 0.3) {
-            self.buttons.alpha = 0
-            self.panel.isHidden = true
-        }
+        fade(0.3)
     }
 
     private func toggleBrightness() {
         refreshBrightness()
-        UIView.animate(withDuration: 0.2) { self.panel.isHidden.toggle() }
+        isPanelOpen.toggle()
         show()
+    }
+
+    /// Brings what is on screen in line with `isShown` and `isPanelOpen`, from wherever a previous
+    /// animation got to. The bar is never there without the buttons.
+    private func fade(_ duration: TimeInterval) {
+        UIView.animate(withDuration: duration, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.buttons.alpha = self.isShown ? 1 : 0
+            self.panel.alpha = self.isShown && self.isPanelOpen ? 1 : 0
+        }
     }
 
     private func refreshBrightness() {
@@ -425,6 +440,47 @@ private final class FullScreenControls: UIView {
         let view = UIImageView(image: UIImage(systemName: systemImage))
         view.tintColor = .white
         return view
+    }
+}
+
+/// Holds a slider and takes its touches, to follow the finger from anywhere along the bar, where
+/// UISlider wants it on the thumb. The slider itself stays for its looks and for VoiceOver.
+private final class SliderTouch: UIControl {
+    private let slider: UISlider
+
+    init(_ slider: UISlider) {
+        self.slider = slider
+        super.init(frame: .zero)
+        addSubview(slider)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        super.hitTest(point, with: event) == nil ? nil : self
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        follow(touch)
+        return true
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        follow(touch)
+        return true
+    }
+
+    private func follow(_ touch: UITouch) {
+        let track = slider.trackRect(forBounds: slider.bounds)
+        let thumb = slider.thumbRect(forBounds: slider.bounds, trackRect: track,
+                                     value: slider.value).width
+        // In the slider's own coordinates, which turn with it.
+        let along = touch.location(in: slider).x - track.minX - thumb / 2
+        let position = min(1, max(0, along / max(1, track.width - thumb)))
+        slider.value = slider.minimumValue
+            + (slider.maximumValue - slider.minimumValue) * Float(position)
+        slider.sendActions(for: .valueChanged)
     }
 }
 
