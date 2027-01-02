@@ -7,7 +7,7 @@ dans `JumBay/sourpipe`. Le README décrit l'app ; ce fichier, ce qui est propre 
   changements + ce qui ne concerne que JB (ce fichier, `scripts/jb-iphone.sh`, `tmp/` ignoré).
   Une PR amont part d'une branche tirée de `upstream/main`, sans ces commits-là
   (p4t4m/sourpipe#1, ouverte le 16/12/2026 : Library, nombre d'abonnés, plein écran, luminosité).
-- **Commits** : en anglais pour ce qui peut remonter à l'amont, sans `Co-Authored-By`.
+- **Commits** : en anglais, comme le code, sans `Co-Authored-By`.
 - **Tests du cœur** : `swift test` dans `ios/` (léger).
 - **Build simulateur** : `iris-mac lourd -- xcodebuild -project ios/SourPipe.xcodeproj -scheme SourPipe -configuration Debug -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=27.0" -derivedDataPath tmp/dd build CODE_SIGNING_ALLOWED=NO`.
   En Debug, `-openLink <url>` ouvre un lien au lancement (voir `RootView.swift`).
